@@ -33,7 +33,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 # metadata）自体は target_os のみでゲートされ、feature の追加なしで
 # Windows から利用できる（D3 実装時に trash-rs のソースを確認済み）。
 # よってここでデフォルト機能を落としたままで問題ない。
-trash = { version = "5.2", default-features = false, features = ["coinit_apartmentthreaded"] }
+# 5.4.2 より前は、ゴミ箱に入らない項目を完全に削除することがあり、拡張子を
+# 表示しない設定では元の名前で復元できない。下げないこと。
+trash = { version = "5.4.2", default-features = false, features = ["coinit_apartmentthreaded"] }
 # 権限昇格（A2 / Issue #41）。必要な feature だけを明示的に有効化する。
 # - Win32_UI_Shell        : ShellExecuteExW / SHELLEXECUTEINFOW / SEE_MASK_*
 # - Win32_System_Registry : SHELLEXECUTEINFOW が hkeyClass: HKEY を持つため必須

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +9,8 @@ const KB = 1024;
 const MB = 1024 * KB;
 
 export const at = (file: string) => path.join(root, file);
+/** 画面に出る形（Windows では `\\` 区切り）の場所。 */
+export const shown = (file: string) => file.split("/").join(path.sep);
 export const exists = (file: string) => fs.existsSync(at(file));
 export const readJson = (file: string) => JSON.parse(fs.readFileSync(at(file), "utf8"));
 
@@ -43,13 +46,34 @@ export function write(file: string, content: number | string, ageDays: number) {
   fs.utimesSync(target, modified, modified);
 }
 
-/** 権限を外して、読み書きできないフォルダにする。`unlock` で戻す。 */
-export const lock = (dir: string, mode = 0o000) => fs.chmodSync(at(dir), mode);
-export const unlock = (dir: string) => fs.chmodSync(at(dir), 0o755);
+const isWindows = process.platform === "win32";
+/** Windows のアクセス権で「全員」を表す識別子。 */
+const EVERYONE = "*S-1-1-0";
+const icacls = (...args: string[]) => execFileSync("icacls", args, { stdio: "ignore" });
+
+/**
+ * フォルダの権限を外す。`unlock` で戻す。
+ * - `read`: 中を見られない
+ * - `change`: 中のものを追加・移動・削除できない
+ */
+export function lock(dir: string, denied: "read" | "change") {
+  const target = at(dir);
+  if (!isWindows) return fs.chmodSync(target, denied === "read" ? 0o000 : 0o555);
+  if (denied === "read") return icacls(target, "/deny", `${EVERYONE}:(RD)`);
+  // Windows では、親が拒否していても、項目自身が許せば移動や削除ができる。
+  for (const name of fs.readdirSync(target))
+    icacls(path.join(target, name), "/deny", `${EVERYONE}:(DE)`);
+  icacls(target, "/deny", `${EVERYONE}:(WD,AD,DC)`);
+}
+
+export function unlock(dir: string) {
+  if (isWindows) icacls(at(dir), "/remove:d", EVERYONE, "/T", "/C");
+  else fs.chmodSync(at(dir), 0o755);
+}
 
 export function prepare({ files, os: system = "macos", config, rules }: Fixture) {
   for (const dir of ["caches", "recycle_bin", "config"]) if (exists(dir)) unlock(dir);
-  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   fs.mkdirSync(at("config"), { recursive: true });
   fs.writeFileSync(at("os.txt"), system);
   for (const [file, [content, ageDays]] of Object.entries(files)) write(file, content, ageDays);

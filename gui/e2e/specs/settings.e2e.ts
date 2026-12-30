@@ -124,7 +124,7 @@ describe("設定", () => {
 
   it("S10 保存できなければ、設定を変えずに知らせる", async () => {
     await app.start();
-    lock("config", 0o555);
+    lock("config", "change");
     await openSettings();
     await app.field("ゴミ箱を使う").click();
     await app.expectText("設定を保存できませんでした");

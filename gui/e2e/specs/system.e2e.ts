@@ -29,7 +29,7 @@ describe("OS ごとの違いと失敗", () => {
 
   it("O04 ゴミ箱を見る権限がなければ、空とは言わず設定に案内する", async () => {
     await app.start();
-    lock("recycle_bin");
+    lock("recycle_bin", "read");
     try {
       await app.showAll();
       await app.nav("ゴミ箱").click();

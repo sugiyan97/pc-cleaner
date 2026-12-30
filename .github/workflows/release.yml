@@ -52,19 +52,13 @@ jobs:
         working-directory: gui
         run: pnpm install --frozen-lockfile
 
-      # 画面を実行ファイルに組み込むため、GUI は `cargo build` ではなく
-      # `tauri build` でビルドする。
       - name: ビルド（Windows）
         if: matrix.name == 'windows'
         shell: bash
-        run: |
-          set -euo pipefail
-          cargo build --release -p pc-cleaner-cli
-          (cd gui && pnpm tauri build --no-bundle)
-          mkdir -p dist
-          cp target/release/pc-cleaner.exe "dist/pc-cleaner-${GITHUB_REF_NAME}-windows-x86_64.exe"
-          cp target/release/pc-cleaner-gui.exe "dist/pc-cleaner-gui-${GITHUB_REF_NAME}-windows-x86_64.exe"
+        run: scripts/package-windows.sh "$GITHUB_REF_NAME"
 
+      # 画面を実行ファイルに組み込むため、GUI は `cargo build` ではなく
+      # `tauri build` でビルドする。
       - name: ビルド（macOS、Intel と Apple シリコンの両対応）
         if: matrix.name == 'macos'
         shell: bash

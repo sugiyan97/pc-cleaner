@@ -1,6 +1,6 @@
 import { $, expect } from "@wdio/globals";
 import * as app from "../helpers";
-import { exists, prepare, standard } from "../sandbox";
+import { exists, prepare, shown, standard } from "../sandbox";
 
 describe("履歴", () => {
   it("H01 はじめは空で、片付けると実績とログが増える", async () => {
@@ -13,7 +13,7 @@ describe("履歴", () => {
     await expect($('[data-testid="total"]')).toHaveText(expect.stringContaining("5.0 MB"));
     await expect($('[data-testid="total"]')).toHaveText(expect.stringContaining("1 回"));
     for (const path of ["caches/OldApp", "temp/export.tmp"])
-      await expect($('[data-testid="log"]')).toHaveText(expect.stringContaining(path));
+      await expect($('[data-testid="log"]')).toHaveText(expect.stringContaining(shown(path)));
   });
 
   it("H02 過去の実行を、確認してから元に戻せる", async () => {

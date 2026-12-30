@@ -1,7 +1,7 @@
 import { $, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 import * as app from "../helpers";
-import { write } from "../sandbox";
+import { shown, write } from "../sandbox";
 
 describe("一覧", () => {
   beforeEach(() => app.start());
@@ -80,7 +80,7 @@ describe("一覧", () => {
   it("L08 項目を開くと、判定の理由と場所が分かる", async () => {
     await app.row("RecentApp").click();
     await expect(app.details()).toHaveText(expect.stringContaining("しきい値（3日）未満"));
-    await expect(app.details()).toHaveText(expect.stringContaining("caches/RecentApp"));
+    await expect(app.details()).toHaveText(expect.stringContaining(shown("caches/RecentApp")));
     await app.details().$('[aria-label="閉じる"]').click();
     await expect(app.details()).not.toBeExisting();
   });

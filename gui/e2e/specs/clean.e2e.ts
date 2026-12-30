@@ -1,7 +1,7 @@
 import { $, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 import * as app from "../helpers";
-import { at, exists, lock, readJson, unlock, write } from "../sandbox";
+import { at, exists, lock, readJson, shown, unlock, write } from "../sandbox";
 
 describe("片付け", () => {
   beforeEach(() => app.start());
@@ -76,12 +76,12 @@ describe("片付け", () => {
   });
 
   it("C07 一部が失敗しても残りを片付け、理由と場所を示す", async () => {
-    lock("caches", 0o555);
+    lock("caches", "change");
     await app.moveToTrash();
     await app.expectText("1 件（1.0 MB）をゴミ箱に移動しました");
     await app.expectText("1 件は処理できませんでした");
     await $("summary").click();
-    await app.expectText("caches/OldApp");
+    await app.expectText(shown("caches/OldApp"));
     expect(exists("caches/OldApp/data")).toBe(true);
     expect(exists("temp/export.tmp")).toBe(false);
   });

@@ -17,7 +17,8 @@ const specs = fs
 if (specs.length === 0) throw new Error(`no spec matches: ${wanted.join(", ")}`);
 
 function run(spec: string, port: number): Promise<boolean> {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "pc-cleaner-wdio-"));
+  // Windows の一時フォルダは短縮名（RUNNER~1 など）のことがあるため、正式な名前にする。
+  const temp = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "pc-cleaner-wdio-")));
   const wdio = path.join(import.meta.dirname, "../node_modules/@wdio/cli/bin/wdio.js");
   const args = [wdio, "run", path.join(import.meta.dirname, "wdio.conf.ts")];
   return new Promise((resolve) => {
@@ -27,6 +28,8 @@ function run(spec: string, port: number): Promise<boolean> {
         TMPDIR: temp,
         TEMP: temp,
         TMP: temp,
+        // WebView2 のデータも分ける。同じ場所だと、並べて起動したときに取り合う。
+        WEBVIEW2_USER_DATA_FOLDER: path.join(temp, "webview2"),
         TAURI_WEBDRIVER_PORT: String(port),
       },
     });
@@ -35,7 +38,12 @@ function run(spec: string, port: number): Promise<boolean> {
     child.stderr.on("data", (data) => (output += data));
     child.on("close", (code) => {
       console.log(`===== ${spec}: ${code === 0 ? "passed" : "FAILED"}\n${output}`);
-      fs.rmSync(temp, { recursive: true, force: true });
+      try {
+        fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      } catch (error) {
+        // 終了直後の WebView2 がまだつかんでいることがある。結果には影響しない。
+        console.warn(`could not remove ${temp}: ${error}`);
+      }
       resolve(code === 0);
     });
   });

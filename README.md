@@ -186,7 +186,11 @@ pnpm lint && pnpm fmt:check && pnpm test   # 静的検査と単体テスト
 pnpm e2e:build && pnpm e2e                 # ビルドした実物のアプリを操作する E2E
 ```
 
-E2E の内容と書き方は [`gui/e2e/README.md`](gui/e2e/README.md) を参照してください。E2E は CI では実行していません。
+E2E の内容と書き方は [`gui/e2e/README.md`](gui/e2e/README.md) を参照してください。CI では Windows で E2E を実行します。macOS での E2E は手元で実行してください。
+
+### Windows 向けの確認用ビルド
+
+PR の CI（`package` ジョブ）は、リリースと同じ手順で作った `.exe` を成果物 `windows` として 14 日間残します。DLL は不要で、`.exe` だけで起動できます。Windows 実機での確認にはこれを使ってください。
 
 ### macOS からの Windows 向けクロスビルド（ローカル動作確認用）
 

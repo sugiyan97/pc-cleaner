@@ -2370,7 +2370,7 @@ dependencies = [
 
 [[package]]
 name = "pc-cleaner-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "pc-cleaner-core",
@@ -2379,7 +2379,7 @@ dependencies = [
 
 [[package]]
 name = "pc-cleaner-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "objc2",
  "objc2-foundation",
@@ -2393,7 +2393,7 @@ dependencies = [
 
 [[package]]
 name = "pc-cleaner-gui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "pc-cleaner-core",
  "serde",

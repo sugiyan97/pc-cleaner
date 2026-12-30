@@ -30,6 +30,27 @@ jobs:
         run: cargo build --workspace
       - name: cargo test
         run: cargo test --workspace
+      # 消したものを戻せることは、本物のゴミ箱でしか確かめられない。
+      - name: エクスプローラーを、拡張子を表示しない既定の設定にする
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' HideFileExt 1 -Type DWord
+      - name: 本物のゴミ箱に移して、元に戻す
+        timeout-minutes: 5
+        run: cargo test -p pc-cleaner-core --lib round_trips_through_the_real_trash -- --ignored
+      - name: ゴミ箱の上限を 1 MB にする
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $id = [regex]::Match((Get-Volume -DriveLetter C).UniqueId, '\{.*\}').Value
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\$id"
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key MaxCapacity 1 -Type DWord
+          Set-ItemProperty $key NukeOnDelete 0 -Type DWord
+      - name: ゴミ箱に入らないものは、消さずに残す
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        run: cargo test -p pc-cleaner-core --lib keeps_what_the_trash_cannot_hold -- --ignored
 
   frontend:
     name: frontend

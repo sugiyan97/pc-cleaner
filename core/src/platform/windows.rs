@@ -319,6 +319,27 @@ fn build_query_args() -> Vec<String> {
     ]
 }
 
+/// `\\?\C:\dir` を `C:\dir` に直す。ドライブ文字のパスでなければ `None`。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn strip_verbatim_disk(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(r"\\?\")?;
+    let mut chars = rest.chars();
+    (chars.next()?.is_ascii_alphabetic() && chars.as_str().starts_with(r":\")).then_some(rest)
+}
+
+/// ゴミ箱に入れられなかった理由が、項目やゴミ箱の側にある場合の説明。
+/// 値は Windows SDK の `sherrors.h`（`COPYENGINE_E_RECYCLE_*`）による。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn recycle_refusal(code: i32) -> Option<&'static str> {
+    match code as u32 {
+        0x8027_0036 => Some("このドライブではゴミ箱を使わない設定になっている"),
+        0x8027_0037 => Some("ゴミ箱に入る大きさを超えている"),
+        0x8027_0038 => Some("パスが長すぎてゴミ箱に入れられない"),
+        0x8027_003A => Some("この場所ではゴミ箱を使えない"),
+        _ => None,
+    }
+}
+
 // ---- OS バインディング層（Windows のみ）----
 
 /// `trash::delete` が返す `trash::Error` を、ユーザーが読める日本語の文へ翻訳する。
@@ -335,6 +356,10 @@ fn trash_error_message(err: &trash::Error) -> String {
         }
         trash::Error::CouldNotAccess { target } => format!(
             "{target} にアクセスできませんでした。別のアプリで使用中か、アクセス権限が不足している可能性があります。"
+        ),
+        trash::Error::Os { code, .. } if recycle_refusal(*code).is_some() => format!(
+            "{}ため、削除せずに残しました。",
+            recycle_refusal(*code).unwrap_or_default()
         ),
         trash::Error::Os { code, description } => format!(
             "OS がゴミ箱操作を拒否しました（コード {code}: {description}）。他のアプリで使用中でないか、アクセス権限を確認してください。"
@@ -635,6 +660,21 @@ fn shell_execute_runas(exe: &Path, args: &[String]) -> ElevateResult {
     }
 }
 
+/// 短縮名（`C:\Users\RUNNER~1`）やリンクを、実際の長いパスに直す。
+///
+/// Windows のゴミ箱は、元の場所を長いパスで記録する。`%TEMP%` は短縮名のことが
+/// あり、そのまま使うと削除の記録と一致せず、元に戻せなくなる。直せないとき
+/// （存在しない、ネットワーク上にあるなど）は、渡されたパスをそのまま返す。
+#[cfg(windows)]
+fn to_long_path(path: PathBuf) -> PathBuf {
+    let long = std::fs::canonicalize(&path).ok();
+    long.as_deref()
+        .and_then(Path::to_str)
+        .and_then(strip_verbatim_disk)
+        .map(PathBuf::from)
+        .unwrap_or(path)
+}
+
 #[cfg(windows)]
 impl WindowsPlatform {
     pub(super) fn new() -> Self {
@@ -661,9 +701,9 @@ impl WindowsPlatform {
             .unwrap_or_else(|_| join_win(&user_profile, r"AppData\Roaming"));
 
         WindowsPlatform::from_dirs(
-            user_temp,
-            local_app_data,
-            user_profile,
+            to_long_path(user_temp),
+            to_long_path(local_app_data),
+            to_long_path(user_profile),
             system_root,
             system_drive,
             app_data,
@@ -918,6 +958,19 @@ mod tests {
     }
 
     #[test]
+    fn strip_verbatim_disk_accepts_only_drive_paths() {
+        assert_eq!(strip_verbatim_disk(r"\\?\C:\Users\a"), Some(r"C:\Users\a"));
+        assert_eq!(strip_verbatim_disk(r"\\?\UNC\nas\share"), None);
+        assert_eq!(strip_verbatim_disk(r"C:\Users\a"), None);
+    }
+
+    #[test]
+    fn recycle_refusal_explains_only_recycle_bin_reasons() {
+        assert!(recycle_refusal(0x8027_0037_u32 as i32).is_some());
+        assert!(recycle_refusal(0x8007_0005_u32 as i32).is_none());
+    }
+
+    #[test]
     fn is_win32_error_matches_hresult_from_win32() {
         // ERROR_CANCELLED (1223 = 0x4C7) -> 0x800704C7。
         assert!(is_win32_error(0x800704C7u32 as i32, 1223));
@@ -1115,5 +1168,70 @@ mod restore_tests {
             trash_item_id(&item_with_id("a")),
             trash_item_id(&item_with_id("b"))
         );
+    }
+}
+
+/// 実際のゴミ箱を使うため、明示的に頼んだときだけ動かす
+/// （`cargo test -- --ignored`）。CI では、設定をそろえてから動かす。
+#[cfg(windows)]
+#[cfg(test)]
+mod real_trash_tests {
+    use super::*;
+    use std::fs;
+
+    fn round_trip(dir: &Path) {
+        let p = WindowsPlatform::new();
+        let paths = ["report.txt", "report.log", "photo.png", "folder.d"].map(|n| dir.join(n));
+        for path in &paths[..3] {
+            fs::write(path, "data").unwrap();
+        }
+        fs::create_dir(&paths[3]).unwrap();
+
+        for path in &paths {
+            p.to_trash(path).unwrap();
+            assert!(!path.exists());
+        }
+        let trash = p.list_trash().unwrap();
+        let listed: Vec<_> = trash.iter().map(|e| &e.original_path).collect();
+        let ids: Vec<String> = paths
+            .iter()
+            .map(|path| {
+                trash
+                    .iter()
+                    .find(|e| &e.original_path == path)
+                    .unwrap_or_else(|| panic!("{path:?} が一覧にない: {listed:?}"))
+                    .id
+                    .clone()
+            })
+            .collect();
+        for (id, outcome) in p.restore_from_trash(&ids) {
+            assert_eq!(outcome, RestoreItemOutcome::Restored, "{id}");
+        }
+        for path in &paths {
+            assert!(path.exists(), "{path:?} が元の場所に戻っていない");
+        }
+    }
+
+    /// 拡張子を表示しない設定（Windows の既定）や、短縮名の `%TEMP%`
+    /// （CI では `RUNNER~1`）でも、元の名前で一覧に出て、元の場所に戻ること。
+    #[test]
+    #[ignore = "uses the real Recycle Bin"]
+    fn round_trips_through_the_real_trash() {
+        let temp = WindowsPlatform::new().known_dir(KnownDir::UserTemp);
+        let dir = tempfile::tempdir_in(temp.unwrap()).unwrap();
+        round_trip(dir.path());
+    }
+
+    /// ゴミ箱に入らないものは、完全に削除せずエラーにすること。ゴミ箱の上限を
+    /// 小さくした環境で動かす。
+    #[test]
+    #[ignore = "needs a Recycle Bin limited to 1 MB"]
+    fn keeps_what_the_trash_cannot_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("large.bin");
+        fs::write(&file, vec![1u8; 8 * 1024 * 1024]).unwrap();
+        let error = WindowsPlatform::new().to_trash(&file).unwrap_err();
+        assert!(file.exists(), "ゴミ箱に入らないファイルが消えた");
+        assert!(error.to_string().contains("大きさ"), "{error}");
     }
 }

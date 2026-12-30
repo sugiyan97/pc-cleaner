@@ -37,7 +37,9 @@ export function EntryList(props: EntryListProps) {
   }, []);
 
   // 並べ替えたら先頭から見せる。
-  useEffect(() => scroller.current?.scrollTo(0, 0), [sort]);
+  useEffect(() => {
+    scroller.current?.scrollTo(0, 0);
+  }, [sort]);
 
   const state = checkState(items);
   const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);

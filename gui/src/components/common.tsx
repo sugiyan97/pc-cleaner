@@ -87,7 +87,9 @@ export function Dialog(props: DialogProps) {
   const { title, children, action, danger, disabled, onConfirm, onClose } = props;
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => ref.current?.showModal(), []);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
   return (
     <dialog
       ref={ref}

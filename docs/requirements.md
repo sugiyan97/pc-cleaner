@@ -62,7 +62,7 @@
 - ゴミ箱経由の削除実行、およびドライラン
 - ユーザー設定の保存・読込
 - 薄い CLI（`scan` / `clean --dry-run` / `clean` / `--permanent`）
-- egui による GUI（チェックボックス一覧・容量表示・設定保存）
+- GUI（チェックボックス一覧・容量表示・設定保存）
 - 初期ルールセット（`user_temp` / `browser_cache` / `thumbnail_cache` / `recycle_bin` / `old_logs` / `old_downloads`）
 
 ### 3.2 初版でやらないこと
@@ -99,10 +99,14 @@ pc-cleaner/
 │   ├── config.rs             # ユーザー設定の保存/読込
 │   └── platform/
 │       ├── mod.rs            # trait Platform（OS非依存の抽象）
-│       ├── windows.rs        # #[cfg(windows)] 実装をここに隔離
+│       ├── windows.rs        # Windows 実装をここに隔離
+│       ├── macos.rs          # macOS 実装をここに隔離（B1）
 │       └── unknown.rs        # 他OS用スタブ（当面最小）
 ├── cli/                  # バイナリcrate：薄いCLI（検証・自動化用）
-└── gui/                  # バイナリcrate：egui（手動選択用、後で追加）
+└── gui/                  # GUI（手動選択用）
+    ├── src-tauri/            # バイナリcrate：Tauri 2（core の呼び出しだけを担う）
+    ├── src/                  # 画面（React）
+    └── e2e/                  # 実物のアプリを操作する E2E テスト
 ```
 
 - `core` は OS 固有 API を直接呼び出してはならない。
@@ -113,11 +117,11 @@ pc-cleaner/
 
 - OS 固有の知識は `Platform` trait の裏に閉じ込めること。
 - `Platform` trait は次の責務を持つこと：既知ディレクトリの解決（`known_dir(KnownDir) -> Option<PathBuf>`）、ゴミ箱送り（`to_trash(&Path) -> Result<()>`）、管理者権限要否の判定（`requires_admin(&Path) -> bool`）、昇格状態の判定（`is_elevated() -> bool`）、権限昇格の実行（`elevate(&[String]) -> ElevateResult`。5.8 参照、A2 / Issue #41）、ゴミ箱の一覧・復元（`list_trash` / `restore_from_trash`。5.12 F-RST-01 / D3 / Issue #53、いずれも既定実装は未対応を返す）。
-- `KnownDir` は `UserTemp`（`%TEMP%`）、`SystemTemp`（`C:\Windows\Temp`、要管理者。A1 / Issue #40 で有効化済み）、`LocalAppData`（`%LOCALAPPDATA%`）、`Cache`（各種キャッシュ基点）、`RecycleBin`、`Downloads`（`%USERPROFILE%\Downloads`）、`WindowsUpdateCache`（`%SystemRoot%\SoftwareDistribution\Download`、要管理者。A3 / Issue #42）、`DeliveryOptimizationCache`（`%SystemRoot%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache`、要管理者。A4 / Issue #43）を持つこと。
+- `KnownDir` は `UserTemp`（`%TEMP%`）、`SystemTemp`（`C:\Windows\Temp`、要管理者。A1 / Issue #40 で有効化済み）、`LocalAppData`（`%LOCALAPPDATA%`）、`Cache`（各種キャッシュ基点）、`RecycleBin`、`Downloads`（`%USERPROFILE%\Downloads`）、`WindowsUpdateCache`（`%SystemRoot%\SoftwareDistribution\Download`、要管理者。A3 / Issue #42）、`DeliveryOptimizationCache`（`%SystemRoot%\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache`、要管理者。A4 / Issue #43）、`Logs`（`%LOCALAPPDATA%` / `~/Library/Logs`）、`XcodeDerivedData`（macOS のみ）を持つこと。実行中の OS に無い場所は `None` を返すこと。
 - ルール定義に `C:\Windows\Temp` のような生パスを記述してはならない。必ず `KnownDir` の抽象キーで記述すること。組み込みルールに限らず、ルール定義ファイル（`rules.json` / D4 / Issue #54）によるユーザー定義ルールでも同様であり、`base` は `KnownDir` の名前を指す文字列としてのみ受け付けること（5.11 F-RULE-03）。
-- `#[cfg(windows)]` は `platform/windows.rs` の中にだけ登場させ、他のファイルへ漏らしてはならない。
+- OS を条件とする `#[cfg]` は `platform/` の OS 別ファイルの中にだけ登場させ、他のファイルへ漏らしてはならない。
 - `platform/windows.rs` に入れてよいのはパス解決とゴミ箱送りのみとし、ルールとロジックは OS 非依存のまま保つこと。
-- ゴミ箱送りには `trash` クレートを用いること。同クレートはクロスプラットフォーム対応であるため `to_trash` の実装は薄く保つこと。
+- Windows のゴミ箱送りには `trash` クレートを用い、`to_trash` の実装は薄く保つこと。macOS の扱いは 5.15 に定める。
 
 ---
 
@@ -203,7 +207,7 @@ pc-cleaner/
 
 ### 5.6 GUI 要件
 
-GUI は第3段階の成果物とし、egui を用いて実装すること。
+GUI は Tauri 2 と React で実装すること（当初の egui 版を置き換えた）。
 
 | ID | 要件 |
 |----|------|
@@ -215,6 +219,10 @@ GUI は第3段階の成果物とし、egui を用いて実装すること。
 | F-GUI-06 | ユーザーの設定（`rule_prefs` 等）を保存できること |
 | F-GUI-07 | GUI は表示と操作のみを担い、判定・削除のロジックを持たないこと |
 | F-GUI-08 | 削除確認モーダルおよび画面下部で、削除対象の内訳（種類別・サイズ帯別）を表示すること（C3。集計は `core` で行い、GUI は表示のみ） |
+| F-GUI-09 | 削除の前に必ず確認画面を出し、件数・容量・内訳を示すこと。これが GUI におけるドライランに当たり、`dry_run_default` は CLI 向けの設定として扱うこと |
+| F-GUI-10 | 完全削除は、対象の件数を入力するまで実行できないこと（F-DEL-06） |
+| F-GUI-11 | 削除・復元のあとは走査し直し、一覧を実際の状態に合わせること |
+| F-GUI-12 | 主な操作を、ビルドしたアプリを操作する E2E テストで確かめること。テストは専用の一時フォルダだけを使い、ユーザーのファイルに触れないこと |
 
 ### 5.7 初期ルールセット
 
@@ -339,13 +347,27 @@ GUI は第3段階の成果物とし、egui を用いて実装すること。
 | ID | 要件 |
 |----|------|
 | F-I18N-01 | `Config` に表示言語 `lang: Lang`（`Ja` / `En`）を持つこと。既定値は `Ja` とすること |
-| F-I18N-02 | GUI（サイドバー）から `lang` を切り替えられること |
-| F-I18N-03 | `lang` を切り替えると、ルール一覧（`rule::builtin_rules`）の表示文言・推奨理由（`recommend::recommend`）・GUI 全体（`gui/src/view.rs` / `gui/src/app.rs`）の表示言語が反映されること。ルール一覧・推奨理由は `Config` を経由してのみ言語が決まるため、反映には再走査を要すること |
+| F-I18N-02 | GUI（設定画面）から `lang` を切り替えられること |
+| F-I18N-03 | `lang` を切り替えると、ルール一覧（`rule::builtin_rules`）の表示文言・推奨理由（`recommend::recommend`）・GUI 全体（`gui/src/lib/i18n.ts`）の表示言語が反映されること。ルール一覧・推奨理由は `Config` を経由してのみ言語が決まるため、反映には再走査を要すること |
 | F-I18N-04 | 本機能は GUI 専用（依存: GUI）とし、CLI には言語切り替えの手段（フラグ等）を設けないこと |
 | F-I18N-05 | `lang` は設定ファイル（`config.json` の `lang` フィールド）へ永続化すること。既存の `config.json`（`lang` フィールドが存在しない）を読み込んだ場合は `Lang::Ja` にフォールバックし、読み込みを壊さないこと（F-CFG-05 と同じ後方互換方針） |
 
-- 実装は中央集権的な翻訳テーブルを持たず、文言を生成する関数（`rule::builtin_rules` / `recommend::recommend` / `format::relative_days` / `gui/src/view.rs` の各表示ヘルパー、および `gui/src/app.rs` の呼び出し箇所）がそれぞれ `Lang` を受け取り内部で `match` する方式を採る。文言とそれを生成するロジックを同じ場所に置くことで、片方を直しても他方が古いまま残る事故を防ぐ（`core/src/i18n.rs` の doc コメント参照）。
+- 画面だけで使う文言は `gui/src/lib/i18n.ts` に集め、訳の抜けは型検査で見つける。`core` は翻訳テーブルを持たず、文言を生成する関数（`rule::builtin_rules` / `recommend::recommend` / `format::relative_days`）がそれぞれ `Lang` を受け取り内部で `match` する方式を採る。文言とそれを生成するロジックを同じ場所に置くことで、片方を直しても他方が古いまま残る事故を防ぐ（`core/src/i18n.rs` の doc コメント参照）。
 - `ItemOutcome::Failed { message }`（`core` 由来。OS エラー文言等）のような、core が生成し GUI がそのまま表示するエラー文言そのものは翻訳の対象外とする（対象は GUI 側で用意する文言のみ）。
+
+### 5.15 macOS 対応（B1 / B3）
+
+将来対応 B1・B3（Issue #44 / #46）で追加。
+
+| ID | 要件 |
+|----|------|
+| F-MAC-01 | 組み込みルールは OS ごとに出し分け、`user_temp` / `browser_cache` / `xcode_derived_data`（Caution）/ `recycle_bin` / `old_logs` / `old_downloads` を持つこと。どの OS のルールも、どの OS 上でもテストできること |
+| F-MAC-02 | macOS は使用中のファイルも削除できるため、`user_temp` と `browser_cache` は最終更新から 3 日以上経ったものだけを推奨すること |
+| F-MAC-03 | macOS 自身が管理する項目（`com.apple.*` 等）、自分自身のキャッシュ、アプリ等のパッケージの内側は候補にせず、削除の直前にも除外すること（`Platform::is_protected`） |
+| F-MAC-04 | ゴミ箱への移動は `NSFileManager` で行い、移動先を `trash_index.jsonl` に記録して復元（5.12）に使うこと。復元の前に、移動した項目そのものであることを確かめること |
+| F-MAC-05 | 権限がなくゴミ箱を読めない場合は、空と区別して示し、設定方法を案内すること |
+
+- 管理者権限が必要な領域（5.8）と定期実行（5.13）は、macOS では未対応とする。
 
 ---
 
@@ -376,15 +398,15 @@ GUI は第3段階の成果物とし、egui を用いて実装すること。
 |----|------|
 | NF-MNT-01 | ロジック（`core`）と UI（`cli` / `gui`）を分離し、UI 差し替えがロジックに影響しないこと |
 | NF-MNT-02 | 判定支援の中核である `recommend` は純粋関数とし、単体テストで検証可能であること |
-| NF-MNT-03 | OS 固有コードは 1 ファイル（`platform/windows.rs`）に隔離し、他所へ `#[cfg]` を散らさないこと |
+| NF-MNT-03 | OS 固有コードは OS ごとに 1 ファイル（`platform/windows.rs` / `platform/macos.rs`）に隔離し、他所へ `#[cfg]` を散らさないこと |
 
 ### 6.4 対象 OS
 
 | ID | 要件 |
 |----|------|
-| NF-OS-01 | 初版の動作対象は Windows とすること |
-| NF-OS-02 | Windows 以外の OS では `platform/unknown.rs` の最小スタブによりビルド可能な状態を保つこと |
-| NF-OS-03 | macOS / Linux の本対応は将来対応（B1 / B2）とすること |
+| NF-OS-01 | 動作対象は Windows と macOS とすること（初版は Windows のみ） |
+| NF-OS-02 | それ以外の OS では `platform/unknown.rs` の最小スタブによりビルド可能な状態を保つこと |
+| NF-OS-03 | Linux の本対応は将来対応（B2）とすること |
 
 ### 6.5 性能
 
@@ -474,9 +496,9 @@ GUI は第3段階の成果物とし、egui を用いて実装すること。
 
 | # | 項目 | 内容 | 依存 | 優先度 |
 |---|------|------|------|--------|
-| B1 | macOS 対応 | `platform/macos.rs` を実装。`KnownDir` を macOS 実パスへ解決、ゴミ箱送り | `Platform` trait | 中 |
+| B1 | macOS 対応 | `platform/macos.rs` を実装。`KnownDir` を macOS 実パスへ解決、ゴミ箱送り | `Platform` trait | 中（対応済み。5.15 F-MAC-01〜05。Issue #44） |
 | B2 | Linux 対応 | `platform/linux.rs`。XDG ベースディレクトリ、`~/.local/share/Trash` | `Platform` trait | 中 |
-| B3 | OS別ルールセット | ルール定義を OS ごとに出し分ける仕組み | B1 / B2 | 中 |
+| B3 | OS別ルールセット | ルール定義を OS ごとに出し分ける仕組み | B1 / B2 | 中（対応済み。`rule::builtin_rules(os, config)`。Issue #46） |
 
 初版依存：初版時点で `Platform` trait による分離を完了させ、新規ファイル追加のみで対応できる状態にしておくこと。
 
@@ -506,7 +528,7 @@ GUI は第3段階の成果物とし、egui を用いて実装すること。
 
 | # | 項目 | 内容 | 依存 | 優先度 |
 |---|------|------|------|--------|
-| E1 | GUI（egui）本実装 | チェックボックス一覧・容量表示・設定保存 | core 完成 | 高（対応済み。5.6 F-GUI-01〜08。Issue #11／Issue #55） |
+| E1 | GUI 本実装 | チェックボックス一覧・容量表示・設定保存 | core 完成 | 高（対応済み。5.6 F-GUI-01〜12。Issue #11／Issue #55） |
 | E2 | 定期実行 / スケジューラ連携 | タスクスケジューラ登録、Safe のみ自動掃除 | CLI | 中（対応済み。5.13 F-SCHED-01〜05。Issue #56） |
 | E3 | 単一バイナリ配布 | リリースビルド、署名、インストーラ不要の配布 | — | 中 |
 | E4 | 多言語対応 | 日本語/英語のUI切り替え | GUI | 低（対応済み。5.14 F-I18N-01〜05。Issue #58） |
@@ -531,7 +553,7 @@ GUI は第3段階の成果物とし、egui を用いて実装すること。
 |------|------|------|
 | 第1段階 | workspace ＋ `core`（rule/entry/scan/recommend/delete/config/platform） | ロジック本体 |
 | 第2段階 | 薄い CLI（`scan` 一覧 / `clean --dry-run` プレビュー / `clean` ゴミ箱削除） | 動く実用ツール |
-| 第3段階 | egui GUI（チェックボックス一覧・容量表示・設定保存） | 手動選択 UI |
+| 第3段階 | GUI（チェックボックス一覧・容量表示・設定保存） | 手動選択 UI |
 
 ### 9.2 第1段階の完了条件
 
@@ -573,7 +595,7 @@ GUI は第3段階の成果物とし、egui を用いて実装すること。
 | # | 区分 | 内容 | 対応方針 |
 |---|------|------|----------|
 | R1 | 解決 | 管理者権限領域（`system_temp` 等）の有効化時期 | A2（権限昇格フロー、Issue #41）・A1（管理者権限領域の対応、Issue #40）とも対応済み。昇格済みかつユーザーが明示的に選択した場合のみ対象化される |
-| R2 | 未決 | macOS / Linux 対応の着手時期 | 将来対応 B1 / B2（優先度：中）。初版では `platform/unknown.rs` の最小スタブに留めること |
+| R2 | 未決 | Linux 対応の着手時期 | 将来対応 B2（優先度：中）。macOS は対応済み（5.15）。Linux は `platform/unknown.rs` の最小スタブに留めること |
 | R3 | リスク | `Caution` / `Review` の候補をユーザーが十分な確認なく一括選択し、必要ファイルを削除する | 既定 OFF・注意色・`reason` 提示・ゴミ箱経由の 4 重防御で緩和すること |
 | R4 | リスク | 使用中ファイルの削除により、アプリケーションの動作に影響が出る | `recommend()` による使用中の可能性の検知で緩和すること。初版は経過日数（更新が本日のものを非推奨とする）のみだったが、C2（Issue #48）で `Platform::is_file_in_use`（書き込みオープン可否によるファイルハンドル判定）を追加し、判定できる場合はそちらを優先する。判定不能な場合のみ経過日数の近似にフォールバックする |
 | R5 | リスク | `--permanent` による完全削除は復旧不可である | 明示オプション時のみ実行し、確認を要すること |

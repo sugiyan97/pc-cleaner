@@ -8,6 +8,7 @@
 # 事前準備（初回のみ）:
 #   brew install mingw-w64
 #   rustup target add x86_64-pc-windows-gnu
+#   （gui/ で）pnpm install
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -24,7 +25,9 @@ if ! rustup target list --installed | grep -qx "$TARGET"; then
   exit 1
 fi
 
-cargo build --release --target "$TARGET" -p pc-cleaner-cli -p pc-cleaner-gui
+cargo build --release --target "$TARGET" -p pc-cleaner-cli
+# 画面を実行ファイルに組み込むため、GUI は tauri でビルドする。
+(cd gui && pnpm tauri build --no-bundle --target "$TARGET")
 
 VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "(.*)"/\1/')
 OUT_DIR="dist/windows-local"
@@ -32,6 +35,9 @@ mkdir -p "$OUT_DIR"
 
 cp "target/$TARGET/release/pc-cleaner.exe" "$OUT_DIR/pc-cleaner-v${VERSION}-windows-x86_64-gnu.exe"
 cp "target/$TARGET/release/pc-cleaner-gui.exe" "$OUT_DIR/pc-cleaner-gui-v${VERSION}-windows-x86_64-gnu.exe"
+# gnu 向けの GUI は、この DLL が同じフォルダにないと起動しない（msvc 向けの
+# 公式リリースには不要）。
+cp "target/$TARGET/release/WebView2Loader.dll" "$OUT_DIR/"
 
 echo "built:"
 ls -la "$OUT_DIR"

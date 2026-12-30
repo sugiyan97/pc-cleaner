@@ -1,27 +1,26 @@
-//! Windows 以外の OS 向け最小スタブ（NF-OS-02）。
+//! Windows / macOS 以外の OS 向け最小スタブ（NF-OS-02）。
 //!
 //! 本ファイルは「対応 OS の実装が存在しないときのフォールバック」であり、
-//! 走査・削除が成立しないことを明示的にエラーで返す。macOS / Linux の本対応
-//! は将来対応 B1 / B2 とし、`platform/macos.rs` ・ `platform/linux.rs` の追加
-//! で行う。その際は下の `#[cfg(not(windows))]` を
-//! `#[cfg(not(any(windows, target_os = "macos")))]` のように狭めること。
+//! 走査・削除が成立しないことを明示的にエラーで返す。Linux の本対応は将来
+//! 対応 B2 とし、`platform/linux.rs` の追加と、下の `#[cfg]` の条件を狭める
+//! ことで行う。
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 use super::{ElevateError, ElevateResult, KnownDir, Platform, PlatformError, Result};
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 use std::path::{Path, PathBuf};
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(super) struct UnknownPlatform;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl UnknownPlatform {
     pub(super) fn new() -> Self {
         UnknownPlatform
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 impl Platform for UnknownPlatform {
     fn known_dir(&self, _kind: KnownDir) -> Option<PathBuf> {
         None
@@ -50,11 +49,11 @@ impl Platform for UnknownPlatform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(super) use self::UnknownPlatform as PlatformImpl;
 
 #[cfg(test)]
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 mod tests {
     use super::*;
     use crate::platform::RestoreItemOutcome;

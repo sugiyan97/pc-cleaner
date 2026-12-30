@@ -200,7 +200,13 @@ mod tests {
         let mut entries = vec![entry(file.to_str().unwrap(), 5, 1, Some(0))];
         annotate_in_use(platform.as_ref(), &mut entries);
 
-        assert_eq!(entries[0].in_use, Some(false));
+        // macOS では使用中かどうかを確かめる手段がなく、「使用中でない」とは
+        // 答えない（B1 / Issue #44）。
+        let expected = match platform.os() {
+            crate::Os::Windows => Some(false),
+            crate::Os::Macos => None,
+        };
+        assert_eq!(entries[0].in_use, expected);
     }
 
     #[test]

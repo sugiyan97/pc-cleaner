@@ -17,7 +17,7 @@
 
 use crate::config::Config;
 use crate::entry::ScanEntry;
-use crate::platform::{KnownDir, Platform};
+use crate::platform::{KnownDir, Os, Platform};
 use crate::rule::Rule;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -240,6 +240,9 @@ pub enum ExclusionReason {
     /// ゴミ箱由来のエントリだが、完全削除（`--permanent` 明示）が指定されて
     /// いない（Issue #17）。
     RequiresPermanent,
+    /// OS が管理しているなど、触れてはならないパスと判定された
+    /// （[`Platform::is_protected`]）。
+    Protected,
 }
 
 /// 計画から除外された1項目。
@@ -319,7 +322,8 @@ impl DeletePlan {
 ///    に触れる資格を持たない（9.5 二次防御。`Rule::may_touch_admin_area` を
 ///    経由する。昇格済みでも `needs_admin == false` のルールには適用され
 ///    続ける。A1 / Issue #40）
-/// 7. ゴミ箱由来で、かつ完全削除でない（Issue #17）
+/// 7. `Platform::is_protected(path)` が `true`
+/// 8. ゴミ箱由来で、かつ完全削除でない（Issue #17）
 pub fn preview(
     platform: &dyn Platform,
     entries: &[ScanEntry],
@@ -390,11 +394,18 @@ fn plan_entry(
         return Err(ExclusionReason::NeedsAdmin);
     }
 
-    let is_trash_container = rule.base == KnownDir::RecycleBin;
-    if is_trash_container && mode.method() != DeleteMethod::Permanent {
+    if platform.is_protected(&entry.path) {
+        return Err(ExclusionReason::Protected);
+    }
+
+    let is_in_trash = rule.base == KnownDir::RecycleBin;
+    if is_in_trash && mode.method() != DeleteMethod::Permanent {
         return Err(ExclusionReason::RequiresPermanent);
     }
 
+    // Windows のゴミ箱直下は SID ごとの入れ物なので残し、中身だけを消す。
+    // macOS のゴミ箱直下は捨てられた項目そのものなので、それ自体を消す。
+    let is_trash_container = is_in_trash && platform.os() == Os::Windows;
     let action = match (mode.method(), is_trash_container) {
         (DeleteMethod::Trash, _) => DeleteAction::ToTrash,
         (DeleteMethod::Permanent, true) => DeleteAction::EmptyContainer,

@@ -42,7 +42,7 @@ pub use format::human_size;
 pub use history::{History, HistoryEntry};
 pub use i18n::Lang;
 pub use platform::{
-    ElevateError, ElevateResult, KnownDir, RestoreItemOutcome, TrashEntry, should_relaunch,
+    ElevateError, ElevateResult, KnownDir, Os, RestoreItemOutcome, TrashEntry, should_relaunch,
 };
 pub use recommend::Recommendation;
 pub use restore::{RestoreCandidate, RestoreOutcome, candidates_for_run, correlate, restore};

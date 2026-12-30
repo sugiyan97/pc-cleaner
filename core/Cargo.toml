@@ -15,6 +15,17 @@ serde_json = "1"
 # 非暗号学的ハッシュであり、推移的依存が無い軽量なものを選んだ。
 twox-hash = "2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# ゴミ箱への移動と復元（B1 / Issue #44）。
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSError",
+    "NSFileManager",
+    "NSString",
+    "NSURL",
+] }
+
 [target.'cfg(windows)'.dependencies]
 # ゴミ箱送り・一覧・復元（D3 / Issue #53）の実装。default features の
 # "chrono" は Linux/Unix（非 macOS）向け os_limited 実装専用のオプション

@@ -70,8 +70,8 @@ pub struct Config {
     ///
     /// CLI は本フィールドを参照しない（CLI の出力は日本語のみ。5.14 参照）。
     /// GUI のみが読み替えの対象であり、切り替えるとルール一覧（`rule::builtin_rules`）
-    /// ・推奨理由（`recommend::recommend`）・GUI 表示（`gui/src/view.rs` /
-    /// `gui/src/app.rs`）に反映される。
+    /// ・推奨理由（`recommend::recommend`）・GUI 表示（`gui/src/lib/i18n.ts`
+    /// ）に反映される。
     pub lang: Lang,
 }
 

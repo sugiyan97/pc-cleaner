@@ -16,6 +16,9 @@ target
 # scripts/build-windows.sh の出力先（ローカル動作確認用ビルド成果物）
 /dist/
 
+# macOS
+.DS_Store
+
 # RustRover
 #  JetBrains specific template is maintained in a separate JetBrains.gitignore that can
 #  be found at https://github.com/github/gitignore/blob/main/Global/JetBrains.gitignore

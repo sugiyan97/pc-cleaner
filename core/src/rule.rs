@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use crate::i18n::Lang;
-use crate::platform::KnownDir;
+use crate::platform::{KnownDir, Os};
 use serde::Serialize;
 
 /// ルールの安全度区分。既定の選択状態と表示方法を決定する（5.2.1）。
@@ -121,7 +121,7 @@ const DEFAULT_OLD_LOG_THRESHOLD_DAYS: u64 = 180;
 /// （NF-EXT-03 / C1）。
 const DEFAULT_OLD_DOWNLOAD_THRESHOLD_DAYS: u64 = 90;
 
-/// 初版の組み込みルールセット（許可リスト全体、5.7）。
+/// `os` の組み込みルールセット（許可リスト全体、5.7）。
 ///
 /// `needs_admin` なルール（`system_temp`）も含む。UI は未昇格時、これらを
 /// 一覧に「管理者権限が必要」として別枠表示するため（NF-SAF-05）、昇格状態を
@@ -134,7 +134,15 @@ const DEFAULT_OLD_DOWNLOAD_THRESHOLD_DAYS: u64 = 90;
 /// 表示文にも反映する（NF-EXT-03 / C1 / Issue #47）。`config` はまた、
 /// #48（C2）で追加された大容量ファイルしきい値
 /// （`Config::large_file_threshold_bytes`）をルールへ持ち込むためにも使う。
-pub fn builtin_rules(config: &Config) -> Vec<Rule> {
+pub fn builtin_rules(os: Os, config: &Config) -> Vec<Rule> {
+    match os {
+        Os::Windows => windows_rules(config),
+        Os::Macos => macos_rules(config),
+    }
+}
+
+/// Windows の組み込みルール。
+fn windows_rules(config: &Config) -> Vec<Rule> {
     let old_log_threshold_days =
         config.age_threshold_days("old_logs", DEFAULT_OLD_LOG_THRESHOLD_DAYS);
     let old_download_threshold_days =
@@ -292,7 +300,7 @@ pub fn builtin_rules(config: &Config) -> Vec<Rule> {
                     an issue."
                 ),
             },
-            base: KnownDir::LocalAppData,
+            base: KnownDir::Logs,
             match_kind: MatchKind::Extension(vec!["log".to_string()]),
             needs_admin: false,
             safety: Safety::Caution,
@@ -459,14 +467,126 @@ pub fn builtin_rules(config: &Config) -> Vec<Rule> {
     ]
 }
 
+/// macOS で、一時ファイルとキャッシュを推奨するまでの経過日数の既定値（日）。
+///
+/// macOS にはファイルのロックがなく、使用中のファイルも移動できてしまう。OS
+/// 自身が一時領域を片付ける目安（3日間使われていないこと）に合わせる。
+const DEFAULT_MACOS_IDLE_DAYS: u64 = 3;
+
+/// macOS の組み込みルール（B1 / B3）。
+///
+/// 用途が同じルールは `id` を Windows と揃える。管理者権限が要る領域は対象に
+/// しない（macOS では `needs_admin` なルールを持たない）。
+fn macos_rules(config: &Config) -> Vec<Rule> {
+    let lang = config.lang;
+    let temp_days = config.age_threshold_days("user_temp", DEFAULT_MACOS_IDLE_DAYS);
+    let cache_days = config.age_threshold_days("browser_cache", DEFAULT_MACOS_IDLE_DAYS);
+    let large = Some(config.large_file_threshold_bytes);
+
+    let mut rules = vec![
+        Rule {
+            id: "user_temp".to_string(),
+            label: pick(lang, "一時ファイル", "Temporary files"),
+            description: match lang {
+                Lang::Ja => format!(
+                    "アプリが処理の途中経過を書き出す一時ファイルの置き場です。\
+                    必要になれば自動的に作り直されるため、削除しても設定やデータは失われません。\
+                    {temp_days}日以内に更新されたものは、使用中の可能性があるため推奨から外します。"
+                ),
+                Lang::En => format!(
+                    "Where apps write temporary files for work in progress. They are \
+                    recreated automatically when needed, so deleting them does not lose \
+                    your settings or data. Files updated within {temp_days} days may be in \
+                    use and are excluded from the recommendation."
+                ),
+            },
+            base: KnownDir::UserTemp,
+            match_kind: MatchKind::All,
+            needs_admin: false,
+            safety: Safety::Safe,
+            age_threshold_days: Some(temp_days),
+            large_file_threshold_bytes: large,
+            is_user_defined: false,
+        },
+        Rule {
+            id: "browser_cache".to_string(),
+            label: pick(lang, "アプリのキャッシュ", "App caches"),
+            description: match lang {
+                Lang::Ja => format!(
+                    "ブラウザなどのアプリが、次回の表示や起動を速くするために保存している\
+                    データです。削除しても書類や設定は消えず、必要になれば作り直されます。\
+                    その分、次回の起動や表示が少し遅くなることがあります。macOS 自身のキャッシュは\
+                    対象に含めません。{cache_days}日以内に更新されたものは推奨から外します。"
+                ),
+                Lang::En => format!(
+                    "Data that browsers and other apps keep to open faster next time. \
+                    Deleting it does not remove documents or settings, and it is recreated \
+                    when needed, though the next launch may be a little slower. Caches that \
+                    belong to macOS itself are never included. Items updated within \
+                    {cache_days} days are excluded from the recommendation."
+                ),
+            },
+            base: KnownDir::Cache,
+            match_kind: MatchKind::All,
+            needs_admin: false,
+            safety: Safety::Safe,
+            age_threshold_days: Some(cache_days),
+            large_file_threshold_bytes: large,
+            is_user_defined: false,
+        },
+        Rule {
+            id: "xcode_derived_data".to_string(),
+            label: pick(lang, "Xcode のビルドデータ", "Xcode build data"),
+            description: pick(
+                lang,
+                "Xcode がビルドの途中で作る中間ファイルと索引です。ソースコードは含まれず、\
+                次にビルドしたときに作り直されます。その分、次回のビルドは時間がかかります。",
+                "Intermediate files and indexes Xcode creates while building. They do not \
+                contain your source code and are recreated on the next build, which will take \
+                longer.",
+            ),
+            base: KnownDir::XcodeDerivedData,
+            match_kind: MatchKind::All,
+            needs_admin: false,
+            safety: Safety::Caution,
+            age_threshold_days: None,
+            large_file_threshold_bytes: None,
+            is_user_defined: false,
+        },
+    ];
+
+    // ゴミ箱・ログ・ダウンロードは Windows と文言も条件も同じ。
+    rules.extend(
+        windows_rules(config)
+            .into_iter()
+            .filter(|r| ["recycle_bin", "old_logs", "old_downloads"].contains(&r.id.as_str()))
+            .map(|mut r| {
+                if r.id == "recycle_bin" {
+                    r.label = pick(lang, "ゴミ箱", "Trash");
+                    r.description = r.description.replace("Recycle Bin", "Trash");
+                }
+                r
+            }),
+    );
+    rules
+}
+
+fn pick(lang: Lang, ja: &str, en: &str) -> String {
+    match lang {
+        Lang::Ja => ja,
+        Lang::En => en,
+    }
+    .to_string()
+}
+
 /// 走査・削除の対象となるルールを返す（F-SCAN-04 / A1 / Issue #40）。
 ///
 /// `elevated` が `false` のときは `needs_admin` なルールを除外する。`true`
 /// （＝A2 の昇格を経てユーザーが明示的に管理者権限を与えた）ときは含める。
 /// 判定は [`Rule::is_permitted`] に一本化し、GUI 側の「管理者権限が必要」
-/// 表示（`gui/src/view.rs` の `future_rules`）とは厳密な補集合の関係を保つ。
-pub fn scannable_rules(config: &Config, elevated: bool) -> Vec<Rule> {
-    builtin_rules(config)
+/// 表示（`gui/src/components/Sidebar.tsx`）とは厳密な補集合の関係を保つ。
+pub fn scannable_rules(os: Os, config: &Config, elevated: bool) -> Vec<Rule> {
+    builtin_rules(os, config)
         .into_iter()
         .filter(|r| r.is_permitted(elevated))
         .collect()
@@ -478,6 +598,36 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
+    fn macos_rules_never_need_admin_and_use_macos_wording() {
+        for lang in [Lang::Ja, Lang::En] {
+            let config = Config {
+                lang,
+                ..Config::default()
+            };
+            let rules = builtin_rules(Os::Macos, &config);
+            let ids: Vec<&str> = rules.iter().map(|r| r.id.as_str()).collect();
+            assert_eq!(
+                ids,
+                [
+                    "user_temp",
+                    "browser_cache",
+                    "xcode_derived_data",
+                    "recycle_bin",
+                    "old_logs",
+                    "old_downloads"
+                ]
+            );
+            for rule in rules {
+                assert!(!rule.needs_admin, "id={}", rule.id);
+                for word in ["Windows", "Recycle Bin", "Explorer", "エクスプローラー"] {
+                    assert!(!rule.label.contains(word), "id={}", rule.id);
+                    assert!(!rule.description.contains(word), "id={}", rule.id);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn safety_ordered_by_risk_ascending() {
         assert!(Safety::Safe < Safety::Caution);
         assert!(Safety::Caution < Safety::Review);
@@ -485,7 +635,7 @@ mod tests {
 
     #[test]
     fn builtin_rules_have_stable_unique_ids() {
-        let rules = builtin_rules(&Config::default());
+        let rules = builtin_rules(Os::Windows, &Config::default());
         let ids: HashSet<&str> = rules.iter().map(|r| r.id.as_str()).collect();
         let expected: HashSet<&str> = [
             "user_temp",
@@ -506,7 +656,7 @@ mod tests {
 
     #[test]
     fn every_rule_has_non_empty_id_label_description() {
-        for rule in builtin_rules(&Config::default()) {
+        for rule in builtin_rules(Os::Windows, &Config::default()) {
             assert!(!rule.id.is_empty());
             assert!(!rule.label.is_empty());
             assert!(!rule.description.is_empty());
@@ -515,7 +665,7 @@ mod tests {
 
     #[test]
     fn builtin_rules_cover_all_safety_levels() {
-        let rules = builtin_rules(&Config::default());
+        let rules = builtin_rules(Os::Windows, &Config::default());
         assert!(rules.iter().any(|r| r.safety == Safety::Safe));
         assert!(rules.iter().any(|r| r.safety == Safety::Caution));
         assert!(rules.iter().any(|r| r.safety == Safety::Review));
@@ -524,7 +674,7 @@ mod tests {
     #[test]
     fn needs_admin_rules_are_excluded_unless_elevated() {
         let config = Config::default();
-        let rules = builtin_rules(&config);
+        let rules = builtin_rules(Os::Windows, &config);
         let mut admin_ids: Vec<&str> = rules
             .iter()
             .filter(|r| r.needs_admin)
@@ -540,7 +690,7 @@ mod tests {
             ]
         );
 
-        let not_elevated = scannable_rules(&config, false);
+        let not_elevated = scannable_rules(Os::Windows, &config, false);
         assert_eq!(not_elevated.len(), rules.len() - admin_ids.len());
         assert!(
             not_elevated
@@ -548,7 +698,7 @@ mod tests {
                 .all(|r| !admin_ids.contains(&r.id.as_str()))
         );
 
-        let elevated = scannable_rules(&config, true);
+        let elevated = scannable_rules(Os::Windows, &config, true);
         assert_eq!(elevated.len(), rules.len(), "昇格時は全ルールが対象になる");
         for id in &admin_ids {
             assert!(elevated.iter().any(|r| &r.id == id));
@@ -561,7 +711,7 @@ mod tests {
         // 領域を既定 ON にしないための原則（system_temp のコメント参照）が、
         // ルールが増えても崩れないことの一般化した退行テスト（A3 / Issue #42、
         // A4 / Issue #43）。
-        for rule in builtin_rules(&Config::default())
+        for rule in builtin_rules(Os::Windows, &Config::default())
             .into_iter()
             .filter(|r| r.needs_admin)
         {
@@ -604,7 +754,7 @@ mod tests {
     fn system_temp_stays_review() {
         // system_temp の Safety を Safe / Caution へ引き上げてはならない
         // （NF-SAF-01。管理者領域を既定 ON にしないための二重防御の一部）。
-        let rules = builtin_rules(&Config::default());
+        let rules = builtin_rules(Os::Windows, &Config::default());
         let system_temp = rules.iter().find(|r| r.id == "system_temp").unwrap();
         assert_eq!(system_temp.safety, Safety::Review);
     }
@@ -626,7 +776,7 @@ mod tests {
 
     #[test]
     fn default_config_keeps_the_specified_age_thresholds() {
-        for rule in builtin_rules(&Config::default()) {
+        for rule in builtin_rules(Os::Windows, &Config::default()) {
             let expected = match rule.id.as_str() {
                 "old_logs" => Some(180),
                 "old_downloads" => Some(90),
@@ -645,7 +795,7 @@ mod tests {
         let mut config = Config::default();
         config.age_thresholds.insert("old_logs".to_string(), 30);
 
-        let rules = builtin_rules(&config);
+        let rules = builtin_rules(Os::Windows, &config);
         let old_logs = rules.iter().find(|r| r.id == "old_logs").unwrap();
 
         assert_eq!(old_logs.age_threshold_days, Some(30));
@@ -667,7 +817,7 @@ mod tests {
             .age_thresholds
             .insert("old_downloads".to_string(), 99999);
 
-        let rules = builtin_rules(&config);
+        let rules = builtin_rules(Os::Windows, &config);
         let old_logs = rules.iter().find(|r| r.id == "old_logs").unwrap();
         let old_downloads = rules.iter().find(|r| r.id == "old_downloads").unwrap();
 
@@ -683,7 +833,7 @@ mod tests {
 
     #[test]
     fn rule_text_does_not_contain_a_raw_windows_path() {
-        for rule in builtin_rules(&Config::default()) {
+        for rule in builtin_rules(Os::Windows, &Config::default()) {
             assert!(!rule.label.contains(':'), "id={}", rule.id);
             assert!(!rule.label.contains('\\'), "id={}", rule.id);
             assert!(!rule.description.contains(':'), "id={}", rule.id);
@@ -700,7 +850,7 @@ mod tests {
             large_file_threshold_bytes: 12_345,
             ..Config::default()
         };
-        let rules = builtin_rules(&config);
+        let rules = builtin_rules(Os::Windows, &config);
 
         let with_threshold = ["user_temp", "browser_cache", "old_logs", "old_downloads"];
         for id in with_threshold {
@@ -713,12 +863,12 @@ mod tests {
     fn en_lang_translates_labels_and_descriptions_but_keeps_ids() {
         // F-I18N-01 / Issue #58: 言語を切り替えても id 集合・順序は変わらず、
         // label / description だけが文言として変わること。
-        let ja_rules = builtin_rules(&Config::default());
+        let ja_rules = builtin_rules(Os::Windows, &Config::default());
         let en_config = Config {
             lang: Lang::En,
             ..Config::default()
         };
-        let en_rules = builtin_rules(&en_config);
+        let en_rules = builtin_rules(Os::Windows, &en_config);
 
         let ja_ids: Vec<&str> = ja_rules.iter().map(|r| r.id.as_str()).collect();
         let en_ids: Vec<&str> = en_rules.iter().map(|r| r.id.as_str()).collect();

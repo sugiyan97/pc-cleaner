@@ -1,0 +1,48 @@
+{
+  "name": "pc-cleaner-gui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "tauri": "tauri",
+    "sandbox": "tauri dev --features sandbox",
+    "lint": "oxlint src e2e",
+    "fmt": "oxfmt src e2e",
+    "fmt:check": "oxfmt --check src e2e",
+    "test": "vitest run",
+    "e2e:build": "tauri build --debug --no-bundle --features e2e --config src-tauri/tauri.e2e.conf.json",
+    "e2e": "node e2e/run.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.1",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@wdio/cli": "^10.2.0",
+    "@wdio/globals": "^10.2.0",
+    "@wdio/local-runner": "^10.2.0",
+    "@wdio/mocha-framework": "^10.2.0",
+    "@wdio/spec-reporter": "^10.2.0",
+    "@wdio/tauri-plugin": "^2.0.0",
+    "@wdio/tauri-service": "^2.0.0",
+    "jsdom": "^31.3.0",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "webdriverio": "^10.2.0"
+  }
+}

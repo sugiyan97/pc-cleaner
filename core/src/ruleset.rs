@@ -24,7 +24,7 @@
 //! だけを落として残りは活かす）。
 
 use crate::config::{AGE_THRESHOLD_MAX_DAYS, AGE_THRESHOLD_MIN_DAYS, Config};
-use crate::platform::{KnownDir, Platform};
+use crate::platform::{KnownDir, Os, Platform};
 use crate::rule::{MatchKind, Rule, Safety};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -82,9 +82,9 @@ pub struct RuleSet {
 
 impl RuleSet {
     /// 組み込みルールのみ（ファイルを読まない）。テスト・フォールバック用。
-    pub fn builtin(config: &Config) -> Self {
+    pub fn builtin(os: Os, config: &Config) -> Self {
         RuleSet {
-            rules: crate::rule::builtin_rules(config),
+            rules: crate::rule::builtin_rules(os, config),
             issues: Vec::new(),
         }
     }
@@ -94,20 +94,20 @@ impl RuleSet {
     /// 読まず、組み込みルールのみを返す。
     pub fn load(platform: &dyn Platform, config: &Config) -> Self {
         if !config.user_rules_enabled {
-            return RuleSet::builtin(config);
+            return RuleSet::builtin(platform.os(), config);
         }
 
         let Some(path) = rules_file_path(platform) else {
-            return RuleSet::builtin(config);
+            return RuleSet::builtin(platform.os(), config);
         };
 
         let contents = match std::fs::read_to_string(&path) {
             Ok(contents) => contents,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return RuleSet::builtin(config);
+                return RuleSet::builtin(platform.os(), config);
             }
             Err(e) => {
-                let mut set = RuleSet::builtin(config);
+                let mut set = RuleSet::builtin(platform.os(), config);
                 set.issues.push(RuleSetIssue {
                     rule_id: None,
                     message: format!(
@@ -122,7 +122,7 @@ impl RuleSet {
         let file: RuleFile = match serde_json::from_str(&contents) {
             Ok(file) => file,
             Err(e) => {
-                let mut set = RuleSet::builtin(config);
+                let mut set = RuleSet::builtin(platform.os(), config);
                 set.issues.push(RuleSetIssue {
                     rule_id: None,
                     message: format!(
@@ -135,7 +135,7 @@ impl RuleSet {
         };
 
         if file.schema_version > CURRENT_SCHEMA_VERSION {
-            let mut set = RuleSet::builtin(config);
+            let mut set = RuleSet::builtin(platform.os(), config);
             set.issues.push(RuleSetIssue {
                 rule_id: None,
                 message: format!(
@@ -146,7 +146,7 @@ impl RuleSet {
             return set;
         }
 
-        let (rules, issues) = resolve_rules(config, Some(&file));
+        let (rules, issues) = resolve_rules(platform.os(), config, Some(&file));
         RuleSet { rules, issues }
     }
 
@@ -244,8 +244,12 @@ enum RawMatchKind {
 /// 組み込みルールへ `file` の内容（`overrides` / `rules`）を適用し、解決済み
 /// ルール一覧と検出した問題を返す純粋関数。`file` が `None` の場合は組み込み
 /// ルールをそのまま返す（問題なし）。
-fn resolve_rules(config: &Config, file: Option<&RuleFile>) -> (Vec<Rule>, Vec<RuleSetIssue>) {
-    let mut rules = crate::rule::builtin_rules(config);
+fn resolve_rules(
+    os: Os,
+    config: &Config,
+    file: Option<&RuleFile>,
+) -> (Vec<Rule>, Vec<RuleSetIssue>) {
+    let mut rules = crate::rule::builtin_rules(os, config);
     let mut issues = Vec::new();
 
     let Some(file) = file else {
@@ -543,7 +547,7 @@ mod tests {
             let file = parse(&format!(
                 r#"{{"rules":[{{"id":"evil","label":"x","description":"y","base":"{base}","match":{{"kind":"All"}}}}]}}"#
             ));
-            let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+            let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
             assert!(
                 !rules.iter().any(|r| r.id == "evil"),
                 "base={base} は採用されてはならない"
@@ -557,7 +561,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"evil","label":"x","description":"y","base":"RecycleBin","match":{"kind":"All"}}]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(!rules.iter().any(|r| r.id == "evil"));
         assert!(!issues.is_empty());
     }
@@ -567,7 +571,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"my_rule","label":"x","description":"y","base":"UserTemp","match":{"kind":"All"},"needs_admin":true}]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(
             !rules.iter().any(|r| r.id == "my_rule"),
             "needs_admin を書いた時点でルール自体を拒否する"
@@ -578,7 +582,7 @@ mod tests {
     #[test]
     fn overrides_cannot_set_needs_admin() {
         let file = parse(r#"{"overrides":{"system_temp":{"needs_admin":false}}}"#);
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         let system_temp = rules.iter().find(|r| r.id == "system_temp").unwrap();
         assert!(system_temp.needs_admin, "overrides では変更されない");
         assert!(issues.iter().any(|i| i.message.contains("needs_admin")));
@@ -587,7 +591,7 @@ mod tests {
     #[test]
     fn overrides_cannot_lower_safety_below_current() {
         let file = parse(r#"{"overrides":{"system_temp":{"safety":"Safe"}}}"#);
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         let system_temp = rules.iter().find(|r| r.id == "system_temp").unwrap();
         assert_eq!(
             system_temp.safety,
@@ -600,7 +604,7 @@ mod tests {
     #[test]
     fn overrides_can_raise_safety() {
         let file = parse(r#"{"overrides":{"user_temp":{"safety":"Caution"}}}"#);
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         let user_temp = rules.iter().find(|r| r.id == "user_temp").unwrap();
         assert_eq!(user_temp.safety, Safety::Caution);
         assert!(issues.is_empty());
@@ -609,14 +613,14 @@ mod tests {
     #[test]
     fn overrides_can_disable_a_builtin_rule() {
         let file = parse(r#"{"overrides":{"old_logs":{"enabled":false}}}"#);
-        let (rules, _issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, _issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(!rules.iter().any(|r| r.id == "old_logs"));
     }
 
     #[test]
     fn overrides_can_adjust_age_threshold_with_clamping() {
         let file = parse(r#"{"overrides":{"old_logs":{"age_threshold_days":99999}}}"#);
-        let (rules, _issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, _issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         let old_logs = rules.iter().find(|r| r.id == "old_logs").unwrap();
         assert_eq!(old_logs.age_threshold_days, Some(AGE_THRESHOLD_MAX_DAYS));
     }
@@ -626,7 +630,7 @@ mod tests {
         let file = parse(
             r#"{"overrides":{"no_such_rule":{"safety":"Caution"},"user_temp":{"safety":"Caution"}}}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(
             issues
                 .iter()
@@ -643,7 +647,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"my_app_cache","label":"MyApp","description":"desc","base":"LocalAppData","match":{"kind":"Extension","extensions":[".TMP",".cache"]},"safety":"Caution"}]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(issues.is_empty());
         let rule = rules.iter().find(|r| r.id == "my_app_cache").unwrap();
         assert!(rule.is_user_defined);
@@ -662,7 +666,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"my_rule","label":"x","description":"y","base":"UserTemp","match":{"kind":"All"}}]}"#,
         );
-        let (rules, _issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, _issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert_eq!(
             rules.iter().find(|r| r.id == "my_rule").unwrap().safety,
             Safety::Review
@@ -674,7 +678,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"my_rule","label":"x","description":"y","base":"UserTemp","match":{"kind":"All"},"safety":"Safe"}]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(!rules.iter().any(|r| r.id == "my_rule"));
         assert!(issues.iter().any(|i| i.message.contains("Safe")));
     }
@@ -684,7 +688,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"user_temp","label":"x","description":"y","base":"UserTemp","match":{"kind":"All"}}]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert_eq!(
             rules.iter().filter(|r| r.id == "user_temp").count(),
             1,
@@ -701,7 +705,7 @@ mod tests {
                 {"id":"dup","label":"b","description":"y","base":"UserTemp","match":{"kind":"All"}}
             ]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert_eq!(rules.iter().filter(|r| r.id == "dup").count(), 1);
         assert!(!issues.is_empty());
     }
@@ -711,7 +715,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"My Rule!","label":"x","description":"y","base":"UserTemp","match":{"kind":"All"}}]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(rules.iter().all(|r| r.id != "My Rule!"));
         assert!(!issues.is_empty());
     }
@@ -721,7 +725,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"my_rule","label":"C:\\Users","description":"y","base":"UserTemp","match":{"kind":"All"}}]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(!rules.iter().any(|r| r.id == "my_rule"));
         assert!(!issues.is_empty());
     }
@@ -731,7 +735,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"my_rule","label":"x","description":"y","base":"Downloads","match":{"kind":"OlderThan"}}]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(!rules.iter().any(|r| r.id == "my_rule"));
         assert!(!issues.is_empty());
     }
@@ -741,7 +745,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"my_rule","label":"x","description":"y","base":"Cache","match":{"kind":"Extension","extensions":[]}}]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(!rules.iter().any(|r| r.id == "my_rule"));
         assert!(!issues.is_empty());
     }
@@ -754,7 +758,7 @@ mod tests {
                 {"id":"good","label":"x","description":"y","base":"UserTemp","match":{"kind":"All"}}
             ]}"#,
         );
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         assert!(!rules.iter().any(|r| r.id == "bad"));
         assert!(rules.iter().any(|r| r.id == "good"), "他のルールは生きる");
         assert!(issues.iter().any(|i| i.rule_id.as_deref() == Some("bad")));
@@ -770,7 +774,7 @@ mod tests {
             })
             .collect();
         let file = parse(&format!(r#"{{"rules":[{}]}}"#, rules_json.join(",")));
-        let (rules, issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         let user_defined_count = rules.iter().filter(|r| r.is_user_defined).count();
         assert_eq!(user_defined_count, MAX_USER_RULES);
         assert!(issues.iter().any(|i| i.message.contains("最大")));
@@ -781,15 +785,18 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"my_rule","label":"x","description":"y","base":"Downloads","match":{"kind":"OlderThan"},"age_threshold_days":0}]}"#,
         );
-        let (rules, _issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, _issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         let rule = rules.iter().find(|r| r.id == "my_rule").unwrap();
         assert_eq!(rule.age_threshold_days, Some(AGE_THRESHOLD_MIN_DAYS));
     }
 
     #[test]
     fn no_file_means_builtin_rules_unchanged() {
-        let (rules, issues) = resolve_rules(&Config::default(), None);
-        assert_eq!(rules, crate::rule::builtin_rules(&Config::default()));
+        let (rules, issues) = resolve_rules(Os::Windows, &Config::default(), None);
+        assert_eq!(
+            rules,
+            crate::rule::builtin_rules(Os::Windows, &Config::default())
+        );
         assert!(issues.is_empty());
     }
 
@@ -799,7 +806,10 @@ mod tests {
     fn load_without_config_dir_falls_back_to_builtin() {
         let platform = FakePlatform { config_dir: None };
         let set = RuleSet::load(&platform, &Config::default());
-        assert_eq!(set.all(), crate::rule::builtin_rules(&Config::default()));
+        assert_eq!(
+            set.all(),
+            crate::rule::builtin_rules(Os::Windows, &Config::default())
+        );
         assert!(set.issues().is_empty());
     }
 
@@ -810,7 +820,10 @@ mod tests {
             config_dir: Some(dir.path().to_path_buf()),
         };
         let set = RuleSet::load(&platform, &Config::default());
-        assert_eq!(set.all(), crate::rule::builtin_rules(&Config::default()));
+        assert_eq!(
+            set.all(),
+            crate::rule::builtin_rules(Os::Windows, &Config::default())
+        );
         assert!(set.issues().is_empty());
     }
 
@@ -822,7 +835,10 @@ mod tests {
             config_dir: Some(dir.path().to_path_buf()),
         };
         let set = RuleSet::load(&platform, &Config::default());
-        assert_eq!(set.all(), crate::rule::builtin_rules(&Config::default()));
+        assert_eq!(
+            set.all(),
+            crate::rule::builtin_rules(Os::Windows, &Config::default())
+        );
         assert_eq!(set.issues().len(), 1);
     }
 
@@ -834,7 +850,10 @@ mod tests {
             config_dir: Some(dir.path().to_path_buf()),
         };
         let set = RuleSet::load(&platform, &Config::default());
-        assert_eq!(set.all(), crate::rule::builtin_rules(&Config::default()));
+        assert_eq!(
+            set.all(),
+            crate::rule::builtin_rules(Os::Windows, &Config::default())
+        );
         assert_eq!(set.issues().len(), 1);
     }
 
@@ -851,7 +870,7 @@ mod tests {
             ..Config::default()
         };
         let set = RuleSet::load(&platform, &config);
-        assert_eq!(set.all(), crate::rule::builtin_rules(&config));
+        assert_eq!(set.all(), crate::rule::builtin_rules(Os::Windows, &config));
         assert!(set.issues().is_empty());
     }
 
@@ -890,7 +909,7 @@ mod tests {
 
     #[test]
     fn for_safeties_still_excludes_needs_admin_rules_unless_elevated() {
-        let set = RuleSet::builtin(&Config::default());
+        let set = RuleSet::builtin(Os::Windows, &Config::default());
         let not_elevated = set.for_safeties(&[Safety::Review], false);
         assert!(!not_elevated.iter().any(|r| r.needs_admin));
         let elevated = set.for_safeties(&[Safety::Review], true);
@@ -902,7 +921,7 @@ mod tests {
         let file = parse(
             r#"{"rules":[{"id":"my_rule","label":"x","description":"y","base":"UserTemp","match":{"kind":"All"},"safety":"Caution"}]}"#,
         );
-        let (rules, _issues) = resolve_rules(&Config::default(), Some(&file));
+        let (rules, _issues) = resolve_rules(Os::Windows, &Config::default(), Some(&file));
         let set = RuleSet {
             rules,
             issues: Vec::new(),

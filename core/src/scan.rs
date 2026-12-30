@@ -13,7 +13,7 @@ use crate::config::{Config, RulePref};
 use crate::entry::ScanEntry;
 use crate::i18n::Lang;
 use crate::inspect;
-use crate::platform::Platform;
+use crate::platform::{Os, Platform};
 use crate::recommend::recommend;
 use crate::rule::{MatchKind, Rule, Safety};
 use std::fs;
@@ -123,8 +123,13 @@ pub enum ScanProgress {
 /// しきい値の上書き（NF-EXT-03 / C1 / Issue #47）に加え、大容量ファイル
 /// しきい値（`Config::large_file_threshold_bytes`、C2 / Issue #48）も
 /// ルールへ持ち込むために必要になった。
-pub fn rules_for_safeties(safeties: &[Safety], config: &Config, elevated: bool) -> Vec<Rule> {
-    crate::rule::scannable_rules(config, elevated)
+pub fn rules_for_safeties(
+    os: Os,
+    safeties: &[Safety],
+    config: &Config,
+    elevated: bool,
+) -> Vec<Rule> {
+    crate::rule::scannable_rules(os, config, elevated)
         .into_iter()
         .filter(|r| safeties.contains(&r.safety))
         .collect()
@@ -268,6 +273,10 @@ pub fn scan_with_progress(
     // ---- 集約フェーズ ----
     let mut entries: Vec<ScanEntry> = results.into_iter().flatten().collect();
 
+    // 基点の中に混在する、触れてはならないもの（OS 管理のキャッシュ等）は
+    // 候補として見せない。delete 側でも同じ判定で二重に防ぐ。
+    entries.retain(|entry| !platform.is_protected(&entry.path));
+
     // 使用中判定（C2 / Issue #48）は I/O を伴うため、`recommend()` を純粋関数
     // のまま保つべく、ここ（recommend() 呼び出しの直前）で行う。
     inspect::annotate_in_use(platform, &mut entries);
@@ -336,6 +345,13 @@ fn resolve_target<'a>(
     // ため。9.5 二次防御 / Issue #40）。
     if platform.requires_admin(&base) && !rule.may_touch_admin_area(elevated) {
         return Err(SkipReason::NeedsAdmin);
+    }
+    // 権限がなく中を見られない基点（macOS のゴミ箱など）を「0 件」と見せると、
+    // 空だと誤解される。基点がまだ無い（NotFound）のは通常の状態なので通す。
+    if let Err(e) = fs::read_dir(&base)
+        && e.kind() == std::io::ErrorKind::PermissionDenied
+    {
+        return Err(SkipReason::Unreadable);
     }
     Ok(ScanTarget { rule, base })
 }
@@ -487,7 +503,7 @@ fn report_progress(
     files_scanned: u64,
     bytes_scanned: u64,
 ) {
-    if files_scanned % PROGRESS_FILE_INTERVAL == 0 {
+    if files_scanned.is_multiple_of(PROGRESS_FILE_INTERVAL) {
         let _ = tx.send(ScanProgress::Walking {
             rule_id: rule_id.to_string(),
             files_scanned,
@@ -521,10 +537,10 @@ fn walk_files(root: &Path, mut visit_file: impl FnMut(&Path, &fs::Metadata)) {
                 continue;
             } else if file_type.is_dir() {
                 stack.push((path, depth + 1));
-            } else if file_type.is_file() {
-                if let Ok(metadata) = entry.metadata() {
-                    visit_file(&path, &metadata);
-                }
+            } else if file_type.is_file()
+                && let Ok(metadata) = entry.metadata()
+            {
+                visit_file(&path, &metadata);
             }
         }
     }
@@ -739,12 +755,13 @@ mod tests {
     #[test]
     fn rules_for_safeties_excludes_needs_admin_and_filters_by_safety() {
         let config = Config::default();
-        let safe_only = rules_for_safeties(&[Safety::Safe], &config, false);
+        let safe_only = rules_for_safeties(Os::Windows, &[Safety::Safe], &config, false);
         assert!(safe_only.iter().all(|r| r.safety == Safety::Safe));
         assert!(safe_only.iter().all(|r| !r.needs_admin));
         assert!(!safe_only.is_empty());
 
         let all = rules_for_safeties(
+            Os::Windows,
             &[Safety::Safe, Safety::Caution, Safety::Review],
             &config,
             false,
@@ -756,10 +773,10 @@ mod tests {
     #[test]
     fn rules_for_safeties_includes_needs_admin_when_elevated() {
         let config = Config::default();
-        let not_elevated = rules_for_safeties(&[Safety::Review], &config, false);
+        let not_elevated = rules_for_safeties(Os::Windows, &[Safety::Review], &config, false);
         assert!(!not_elevated.iter().any(|r| r.id == "system_temp"));
 
-        let elevated = rules_for_safeties(&[Safety::Review], &config, true);
+        let elevated = rules_for_safeties(Os::Windows, &[Safety::Review], &config, true);
         assert!(elevated.iter().any(|r| r.id == "system_temp"));
     }
 
@@ -882,7 +899,7 @@ mod tests {
             .age_thresholds
             .insert("old_downloads".to_string(), 30);
 
-        let rules = crate::rule::scannable_rules(&config, false);
+        let rules = crate::rule::scannable_rules(Os::Windows, &config, false);
         let rule = rules.into_iter().find(|r| r.id == "old_downloads").unwrap();
         assert_eq!(rule.age_threshold_days, Some(30));
 

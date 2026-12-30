@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "io.github.sugiyan97.pc-cleaner.e2e",
+  "build": {
+    "beforeBuildCommand": "pnpm exec tsc && pnpm exec vite build --mode e2e --outDir dist-e2e",
+    "frontendDist": "../dist-e2e"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "security": {
+      "capabilities": [
+        "default",
+        {
+          "identifier": "e2e",
+          "description": "WebDriver plugins, only present in the e2e build",
+          "windows": ["main"],
+          "permissions": ["wdio:default", "wdio-webdriver:default"]
+        }
+      ]
+    }
+  }
+}

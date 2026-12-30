@@ -108,18 +108,19 @@ impl WindowsPlatform {
     }
 
     /// `kind` に対応する既知フォルダを返す。存在確認は行わない。
-    fn resolve(&self, kind: KnownDir) -> PathBuf {
-        match kind {
+    fn resolve(&self, kind: KnownDir) -> Option<PathBuf> {
+        Some(match kind {
             KnownDir::UserTemp => self.user_temp.clone(),
             KnownDir::SystemTemp => self.system_temp.clone(),
-            KnownDir::LocalAppData => self.local_app_data.clone(),
+            KnownDir::LocalAppData | KnownDir::Logs => self.local_app_data.clone(),
             KnownDir::Cache => self.cache.clone(),
             KnownDir::RecycleBin => self.recycle_bin.clone(),
             KnownDir::Downloads => self.downloads.clone(),
             KnownDir::ThumbnailCache => self.thumbnail_cache.clone(),
             KnownDir::WindowsUpdateCache => self.windows_update_cache.clone(),
             KnownDir::DeliveryOptimizationCache => self.delivery_optimization_cache.clone(),
-        }
+            KnownDir::XcodeDerivedData => return None,
+        })
     }
 
     /// `path` が管理者権限を要する領域の配下かどうかを、パスの文字列比較で
@@ -673,7 +674,7 @@ impl WindowsPlatform {
 #[cfg(windows)]
 impl Platform for WindowsPlatform {
     fn known_dir(&self, kind: KnownDir) -> Option<PathBuf> {
-        Some(self.resolve(kind))
+        self.resolve(kind)
     }
 
     fn to_trash(&self, path: &Path) -> Result<()> {
@@ -768,39 +769,41 @@ mod tests {
     fn known_dir_resolves_all_nine_kinds() {
         let platform = fixture();
         assert_eq!(
-            platform.resolve(KnownDir::UserTemp),
+            platform.resolve(KnownDir::UserTemp).unwrap(),
             PathBuf::from(r"C:\Users\alice\AppData\Local\Temp")
         );
         assert_eq!(
-            platform.resolve(KnownDir::SystemTemp),
+            platform.resolve(KnownDir::SystemTemp).unwrap(),
             PathBuf::from(r"C:\Windows\Temp")
         );
         assert_eq!(
-            platform.resolve(KnownDir::LocalAppData),
+            platform.resolve(KnownDir::LocalAppData).unwrap(),
             PathBuf::from(r"C:\Users\alice\AppData\Local")
         );
         assert_eq!(
-            platform.resolve(KnownDir::Cache),
+            platform.resolve(KnownDir::Cache).unwrap(),
             PathBuf::from(r"C:\Users\alice\AppData\Local\Microsoft\Windows\INetCache")
         );
         assert_eq!(
-            platform.resolve(KnownDir::RecycleBin),
+            platform.resolve(KnownDir::RecycleBin).unwrap(),
             PathBuf::from(r"C:\$Recycle.Bin")
         );
         assert_eq!(
-            platform.resolve(KnownDir::Downloads),
+            platform.resolve(KnownDir::Downloads).unwrap(),
             PathBuf::from(r"C:\Users\alice\Downloads")
         );
         assert_eq!(
-            platform.resolve(KnownDir::ThumbnailCache),
+            platform.resolve(KnownDir::ThumbnailCache).unwrap(),
             PathBuf::from(r"C:\Users\alice\AppData\Local\Microsoft\Windows\Explorer")
         );
         assert_eq!(
-            platform.resolve(KnownDir::WindowsUpdateCache),
+            platform.resolve(KnownDir::WindowsUpdateCache).unwrap(),
             PathBuf::from(r"C:\Windows\SoftwareDistribution\Download")
         );
         assert_eq!(
-            platform.resolve(KnownDir::DeliveryOptimizationCache),
+            platform
+                .resolve(KnownDir::DeliveryOptimizationCache)
+                .unwrap(),
             PathBuf::from(
                 r"C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"
             )

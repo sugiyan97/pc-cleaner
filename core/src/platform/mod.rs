@@ -1,23 +1,27 @@
 //! OS 固有の知識を隠蔽する抽象層。
 //!
 //! `KnownDir` と `Platform` trait は本モジュールで定義する。OS ごとの実装は
-//! `windows.rs` / `unknown.rs` に置き、このファイルからは一切 `#[cfg]` や
+//! `windows.rs` / `macos.rs` / `unknown.rs` に置き、このファイルからは一切 `#[cfg]` や
 //! OS 固有 API を参照しない（要件 4.2 / NF-MNT-03）。
 //!
-//! どちらの実装を使うかは、各 OS ファイルが自分の中の `#[cfg]` で
+//! どの実装を使うかは、各 OS ファイルが自分の中の `#[cfg]` で
 //! `PlatformImpl` という同じ名前を選択的に公開することで決まる。本ファイルは
-//! 両方を glob import するだけで、OS 条件そのものは登場しない。将来の OS 対応
+//! すべてを glob import するだけで、OS 条件そのものは登場しない。将来の OS 対応
 //! （NF-EXT-02）は `platform/` にファイルを追加し、下に2行足すだけでよい。
-//! （新 OS を追加する場合、`unknown.rs` 側の `#[cfg(not(windows))]` を
-//! `#[cfg(not(any(windows, target_os = "..."))))]` のように狭める必要がある）
+//! （新 OS を追加する場合、`unknown.rs` 側の `#[cfg(not(any(windows, target_os = "macos")))]` を
+//! さらに狭める必要がある）
 
+mod macos;
 mod unknown;
 mod windows;
 
 use crate::schedule::{ScheduleSpec, ScheduleStatus};
+use serde::Serialize;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+#[allow(unused_imports)]
+use self::macos::*;
 #[allow(unused_imports)]
 use self::unknown::*;
 #[allow(unused_imports)]
@@ -26,6 +30,19 @@ use self::windows::*;
 /// 実行中の OS に対応する [`Platform`] 実装を生成する。
 pub fn current() -> Box<dyn Platform> {
     Box::new(PlatformImpl::new())
+}
+
+/// 組み込みルールと表示文言を出し分けるための OS の種類（B3 / Issue #46）。
+///
+/// ルールの組み立て（[`crate::rule::builtin_rules`]）はこの値だけに依存し、
+/// `#[cfg]` を持ち込まない。どの OS のルールも、どの OS 上でもテストできる。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Os {
+    /// Windows。
+    Windows,
+    /// macOS。
+    Macos,
 }
 
 /// OS 固有の実パスを直接書かずに走査基点を指定するための抽象キー。
@@ -42,8 +59,19 @@ pub enum KnownDir {
     SystemTemp,
     /// ユーザーごとのアプリケーションデータ領域（Windows では `%LOCALAPPDATA%`）。
     LocalAppData,
-    /// 各種キャッシュの基点。
+    /// 各種キャッシュの基点（Windows では `INetCache`、macOS では
+    /// `~/Library/Caches`）。
     Cache,
+    /// アプリのログの置き場（macOS では `~/Library/Logs`）。
+    ///
+    /// Windows には専用の場所がないため `%LOCALAPPDATA%` に解決する。macOS で
+    /// `~/Library/Application Support` を基点にすると、アプリのデータベースが
+    /// 使う `.log`（書き込み途中のデータ）まで候補になるため分けている
+    /// （B1 / Issue #44）。
+    Logs,
+    /// Xcode のビルド中間生成物（`~/Library/Developer/Xcode/DerivedData`）。
+    /// macOS 専用（B1 / Issue #44）。
+    XcodeDerivedData,
     /// ゴミ箱。
     RecycleBin,
     /// ダウンロードフォルダ（Windows では `%USERPROFILE%\Downloads`）。
@@ -212,6 +240,20 @@ pub enum RestoreItemOutcome {
 /// 実装は `platform/windows.rs`（#4）・`platform/unknown.rs`（#4）に置く。
 /// `core` 内の他のモジュールは本 trait 越しにのみ OS とやり取りする。
 pub trait Platform {
+    /// どの OS 向けのルール・文言を使うか。
+    fn os(&self) -> Os {
+        Os::Windows
+    }
+
+    /// 許可リストの基点の配下であっても、候補にしてはならないパスか。
+    ///
+    /// OS が管理するキャッシュなど「基点の中に混在する、触れてはならない
+    /// もの」を除くための安全網（NF-SAF-01）。走査（候補に出さない）と
+    /// 削除計画（[`crate::ExclusionReason::Protected`]）の両方で確認する。
+    fn is_protected(&self, _path: &Path) -> bool {
+        false
+    }
+
     /// `kind` に対応する実パスを解決する。解決できない場合は `None`。
     fn known_dir(&self, kind: KnownDir) -> Option<PathBuf>;
 

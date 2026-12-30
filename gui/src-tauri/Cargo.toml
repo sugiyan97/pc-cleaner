@@ -1,0 +1,30 @@
+[package]
+name = "pc-cleaner-gui"
+description = "pc-cleaner の GUI（手動選択 UI）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+pc-cleaner-core = { path = "../../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+# 「Finder / エクスプローラーで表示」に使う。
+tauri-plugin-opener = "2"
+
+# E2E 専用（`pnpm e2e:build`）。配布するビルドには決して含めない。
+tauri-plugin-wdio = { version = "2", optional = true }
+tauri-plugin-wdio-webdriver = { version = "2", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+# 実ファイルに触れず、一時フォルダ内のサンプルデータだけで動かす（目視確認用）。
+sandbox = []
+e2e = ["sandbox", "dep:tauri-plugin-wdio", "dep:tauri-plugin-wdio-webdriver"]

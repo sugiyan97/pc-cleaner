@@ -1,0 +1,148 @@
+@import "tailwindcss" source(none);
+@source "./**/*.{ts,tsx}";
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #ffffff;
+  --surface: #f5f6f8;
+  --hover: #eceef2;
+  --line: #dfe2e8;
+  --text: #1b1e24;
+  --text-2: #565c69;
+  --accent: #2563eb;
+  --accent-strong: #1d4ed8;
+  --accent-soft: #e6eefe;
+  --safe: #13734a;
+  --safe-soft: #e3f4ec;
+  --caution: #8a5200;
+  --caution-soft: #fdf1da;
+  --danger: #b42318;
+  --danger-soft: #fdeae8;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1e22;
+    --surface: #25282d;
+    --hover: #30343b;
+    --line: #3a3f47;
+    --text: #eceef2;
+    --text-2: #a9b0bd;
+    --accent: #3b76f0;
+    --accent-strong: #5589f5;
+    --accent-soft: #26375c;
+    --safe: #6fd3a3;
+    --safe-soft: #1d3a2e;
+    --caution: #f0be6a;
+    --caution-soft: #40321a;
+    --danger: #ff9b90;
+    --danger-soft: #472522;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-safe: var(--safe);
+  --color-safe-soft: var(--safe-soft);
+  --color-caution: var(--caution);
+  --color-caution-soft: var(--caution-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family:
+      system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+    cursor: default;
+    user-select: none;
+  }
+
+  button:disabled {
+    opacity: 0.45;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  /* 標準の見た目は、ウィンドウが手前にないと灰色になり、選択が見分けにくい。 */
+  input[type="checkbox"] {
+    appearance: none;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid var(--text-2);
+    border-radius: 4px;
+    background: var(--bg) center / 12px no-repeat;
+  }
+
+  input[type="checkbox"]:checked,
+  input[type="checkbox"]:indeterminate {
+    border-color: var(--accent);
+    background-color: var(--accent);
+  }
+
+  input[type="checkbox"]:checked {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.5 5 9l4.5-6'/%3E%3C/svg%3E");
+  }
+
+  input[type="checkbox"]:indeterminate {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' stroke='white' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M3 6h6'/%3E%3C/svg%3E");
+  }
+
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border bg-bg px-3 py-1.5 font-medium whitespace-nowrap;
+  }
+  .btn:hover:enabled {
+    @apply bg-hover;
+  }
+  .btn-primary {
+    @apply border-transparent bg-accent text-white;
+  }
+  .btn-primary:hover:enabled {
+    @apply bg-accent-strong;
+  }
+  .btn-danger {
+    @apply text-danger;
+  }
+  .field {
+    @apply h-8 rounded-md border bg-bg px-2;
+  }
+  .link {
+    @apply shrink-0 font-medium underline underline-offset-2;
+  }
+  .badge {
+    @apply inline-flex shrink-0 items-center rounded px-1.5 text-[11px] font-medium;
+  }
+}

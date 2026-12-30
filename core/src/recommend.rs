@@ -73,35 +73,35 @@ fn describe_age(age_days: Option<u64>, lang: Lang) -> String {
 pub fn recommend(entry: &ScanEntry, rule: &Rule, lang: Lang) -> Recommendation {
     let mut recommendation = base_recommendation(entry, rule, lang);
 
-    if let Some(threshold) = rule.large_file_threshold_bytes {
-        if entry.size >= threshold {
-            recommendation.reason.push_str(&match lang {
-                Lang::Ja => format!(
-                    "サイズが大きい（{}）ため、削除前に内容を確認することをおすすめします。",
-                    human_size(entry.size)
-                ),
-                Lang::En => format!(
-                    "This is large ({}), so we recommend checking the contents before \
+    if let Some(threshold) = rule.large_file_threshold_bytes
+        && entry.size >= threshold
+    {
+        recommendation.reason.push_str(&match lang {
+            Lang::Ja => format!(
+                "サイズが大きい（{}）ため、削除前に内容を確認することをおすすめします。",
+                human_size(entry.size)
+            ),
+            Lang::En => format!(
+                "This is large ({}), so we recommend checking the contents before \
                     deleting.",
-                    human_size(entry.size)
-                ),
-            });
-        }
+                human_size(entry.size)
+            ),
+        });
     }
 
-    if let Some(info) = entry.duplicate {
-        if !info.is_primary {
-            recommendation.reason.push_str(&match lang {
-                Lang::Ja => format!(
-                    "同一内容のファイルが他に{}件あります。",
-                    info.group_size - 1
-                ),
-                Lang::En => format!(
-                    "There are {} other files with identical content.",
-                    info.group_size - 1
-                ),
-            });
-        }
+    if let Some(info) = entry.duplicate
+        && !info.is_primary
+    {
+        recommendation.reason.push_str(&match lang {
+            Lang::Ja => format!(
+                "同一内容のファイルが他に{}件あります。",
+                info.group_size - 1
+            ),
+            Lang::En => format!(
+                "There are {} other files with identical content.",
+                info.group_size - 1
+            ),
+        });
     }
 
     recommendation
@@ -145,6 +145,23 @@ fn base_recommendation(entry: &ScanEntry, rule: &Rule, lang: Lang) -> Recommenda
                         Lang::En => format!(
                             "{age_note} Excluded from the recommendation because it may be \
                             in use."
+                        ),
+                    },
+                )
+            } else if let (Some(age), Some(threshold)) = (entry.age_days, rule.age_threshold_days)
+                && age < threshold
+            {
+                // macOS にはファイルのロックがなく使用中かどうかを確かめ
+                // られないため、しばらく更新のないものだけを推奨する（B1）。
+                Recommendation::new(
+                    false,
+                    match lang {
+                        Lang::Ja => format!(
+                            "{age_note}しきい値（{threshold}日）未満で、まだ使われている可能性があるため推奨から外しました。"
+                        ),
+                        Lang::En => format!(
+                            "{age_note} This is within the threshold ({threshold} days) and \
+                            may still be in use, so it is excluded from the recommendation."
                         ),
                     },
                 )

@@ -5,18 +5,22 @@ import { type Fixture, prepare, standard } from "./sandbox";
 export async function start(fixture: Partial<Fixture> = {}) {
   await browser.tauri.restoreAllMocks();
   prepare({ files: standard, ...fixture });
-  // 読み込み直す最中に送った命令には返事が来ないため、返事の後に始めさせる。
-  await browser.execute(() => {
-    document.body.dataset.stale = "true";
-    setTimeout(() => location.reload(), 50);
-  });
+  // 読み込み直しに巻き込まれた命令には、返事が来ない。混んでいると、この命令
+  // 自身の返事も失われるため、短い時間で見切り、下の確認へ進む。
+  await browser.setTimeout({ script: 3_000 });
+  await browser
+    .execute(() => {
+      document.body.dataset.stale = "true";
+      setTimeout(() => location.reload(), 100);
+    })
+    .catch(() => {});
   await browser.pause(300);
   await browser.waitUntil(
     () =>
       browser.execute(
         () => !document.body.dataset.stale && !!document.querySelector('[data-testid="selection"]'),
       ),
-    { timeoutMsg: "the first scan did not finish" },
+    { timeout: 20_000, timeoutMsg: "the first scan did not finish" },
   );
 }
 

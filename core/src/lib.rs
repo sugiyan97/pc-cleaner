@@ -13,6 +13,7 @@
 pub mod audit;
 pub mod breakdown;
 pub mod config;
+mod database;
 pub mod delete;
 pub mod entry;
 pub mod export;

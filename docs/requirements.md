@@ -241,6 +241,7 @@ GUI は Tauri 2 と React で実装すること（当初の egui 版を置き換
 | `delivery_optimization_cache` | 配信の最適化ファイル | `DeliveryOptimizationCache` | Review（要管理者） | `needs_admin = true`。昇格していない場合のみフィルタ除外（A4 / Issue #43）。`DOModifyCacheDrive` でキャッシュ位置を変更している環境では走査結果が0件になる（既知の制約） |
 
 - `old_logs` の経過日数しきい値は既定 180 日、`old_downloads` は既定 90 日とする。`Config::age_thresholds`（ルール `id` → 日数のマップ）で個別に上書きでき、上書き値は `label` / `description` の表示文にも反映される（C1 / Issue #47 で対応済み。8.3 参照）。
+- 拡張子が `.log` でも、LevelDB（Chrome 等の保存データ）や ESE（Windows の `WebCache` 等）といったデータベースの一部であるファイルは、`old_logs` を含むファイル単位のルールでは候補にせず、削除の直前にも除外すること（`core/src/database.rs`）。
 - 各ルールは安定した識別子（`id`）、表示名（`label`）、説明文（`description`）を必ず持つこと。
 - `recycle_bin` は当初 Safe（既定 ON）としていたが、設計目標 G2「削除はゴミ箱経由を既定とし、誤りが復旧可能であること」と衝突するため Caution（既定 OFF）に変更した（Issue #9 実装時に判断）。ゴミ箱の中身を消す操作にはゴミ箱という退避先が存在せず、Safe のままではワンクリック掃除（フロー①）が確認 1 回でゴミ箱を完全に空にしてしまうため。
 

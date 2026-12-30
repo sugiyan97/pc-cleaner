@@ -170,7 +170,7 @@ const ja = {
     NeedsAdmin: "管理者権限が必要です",
     OutsideRuleBase: "対象の場所の外にあります",
     UnresolvedBase: "場所を特定できません",
-    Protected: "システムが管理しています",
+    Protected: "システムやアプリが管理しています",
   } satisfies Record<BlockReason, string>,
 
   // 通知
@@ -347,7 +347,7 @@ const en: Messages = {
     NeedsAdmin: "Needs administrator privileges",
     OutsideRuleBase: "Outside the rule's location",
     UnresolvedBase: "Location couldn't be determined",
-    Protected: "Managed by the system",
+    Protected: "Managed by the system or an app",
   },
 
   ruleIssues: "There are problems in the rule definition file.",

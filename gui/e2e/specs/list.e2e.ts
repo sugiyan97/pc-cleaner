@@ -152,4 +152,18 @@ describe("一覧（特別な状態）", () => {
     await app.toggle("00000.log");
     await app.expectText("9,999 件を選択中");
   });
+
+  it("L16 データベースの一部である .log は、古くても見せない", async () => {
+    await app.start({
+      os: "windows",
+      files: {
+        "logs/Chrome/leveldb/000003.log": [1024, 300],
+        "logs/Chrome/leveldb/CURRENT": ["MANIFEST-000001", 300],
+        "logs/WebCache/V01.log": [1024, 300],
+        "logs/App/20250101.log": [1024, 300],
+      },
+    });
+    await app.showAll();
+    await app.eventually(app.names, ["20250101.log"]);
+  });
 });

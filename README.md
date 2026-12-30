@@ -239,7 +239,7 @@ scripts/build-windows.sh
 
 1. `Cargo.toml` の `[workspace.package] version` を更新するコミットを作成する
 2. `git tag v<version>` でタグを付け、`git push origin v<version>` で push する
-3. Actions が `pc-cleaner-<tag>-windows-x86_64.exe` / `pc-cleaner-gui-<tag>-windows-x86_64.exe` と、macOS 向けの CLI・dmg をビルドし、GitHub Release に添付する（リリースノートは自動生成）
+3. Actions が `pc-cleaner-<tag>-windows-x86_64.exe` / `pc-cleaner-gui-<tag>-windows-x86_64.exe` と、macOS 向けの CLI・dmg をビルドし、GitHub Release に添付する（リリースノートには、どのファイルを選ぶかの案内（`scripts/release-notes.sh`）と、自動生成の変更点が載る）
 
 ## ライセンス
 

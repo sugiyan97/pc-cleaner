@@ -97,6 +97,11 @@ jobs:
 
       - name: GitHub Release を作成
         shell: bash
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          set -euo pipefail
+          scripts/release-notes.sh "$GITHUB_REF_NAME" dist > notes.md
+          # 自動生成の変更点は、案内の後ろに続く。
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,10 @@
+# E2E の道具（WebdriverIO・Mocha）が、脆弱性のある古い版を指定している。
+# どちらも最新版でまだ直っていないため、ここで対処する。
+# 道具の側が直ったら、消してよい。
+overrides:
+  # 修正済みの domutils とは組み合わせられないため、入れない。BiDi で `getHTML` を
+  # 呼ぶときだけ使われるもので、このリポジトリの E2E は BiDi を使わない。
+  "webdriverio>cheerio": "-"
+  "mocha>glob": ^14.0.6
+  "mocha>minimatch": ^11.0.8
+  "readdir-glob>minimatch": ^11.0.8

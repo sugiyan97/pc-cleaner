@@ -4,10 +4,29 @@ Windows と macOS に対応した、手動選択型のディスク掃除ツー�
 
 一般的なディスク掃除ツールは削除候補の一覧を提示するだけで「不要か否か」の判定をユーザーに丸投げしがちです。pc-cleaner はこれを避けるため、各候補に「何を・なぜ・どれだけ削除するのか」を必ず付与し、ユーザーが「白紙から選ぶ」のではなく「ツールの推奨をレビューして微調整する」立場になれることを目指しています。
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/gui-dark.png">
+  <img src="docs/images/gui-light.png" alt="見つかった項目の一覧。分類ごとの容量と、選んだ項目の判定の理由・場所を表示している">
+</picture>
+
+## できること
+
+| 機能 | Windows | macOS |
+|------|:---:|:---:|
+| 一時ファイル・キャッシュ・古いログ・古いダウンロード・ゴミ箱の走査 | ✓ | ✓ |
+| サムネイルキャッシュ | ✓ | — |
+| Xcode のビルドデータ | — | ✓ |
+| ゴミ箱への移動と、元の場所への復元 | ✓ | ✓ |
+| 履歴・削除ログ・ルールの追加（`rules.json`） | ✓ | ✓ |
+| 管理者権限が必要な領域（Windows Update のファイルなど） | ✓ | — |
+| 定期実行（CLI） | ✓ | — |
+
+Linux には未対応です（[#45](https://github.com/sugiyan97/pc-cleaner/issues/45)）。
+
 ## 設計方針
 
 - **判定支援を核とする**：安全度（Safe / Caution / Review）による既定選択、経過日数・容量などのメタ情報、推奨理由の提示によって、ユーザーの判断を支援する。
-- **誤削除を防ぐ**：削除はゴミ箱経由・ドライランを既定とし、対象は許可リスト方式（明示的に定義したルールに合致するもののみ）に限定する。
+- **誤削除を防ぐ**：削除はゴミ箱経由を既定とし、実行の前に必ず内容を示す（CLI はドライラン、GUI は確認画面）。対象は許可リスト方式（明示的に定義したルールに合致するもののみ）に限定する。
 - **OS 依存を閉じ込める**：OS 固有の知識は `Platform` trait の裏に隠蔽し、固有実装を OS ごとの1ファイル（`core/src/platform/windows.rs` / `macos.rs`）に隔離する。
 - **CLI/GUI で挙動を共有する**：判定・走査・削除ロジックは UI 非依存の `core` crate に集約し、CLI・GUI はいずれも `core` を呼び出すだけの薄い層とする。
 
@@ -22,11 +41,11 @@ Rust のビルド環境は不要です。[Releases](https://github.com/sugiyan97
 - `pc-cleaner-<tag>-windows-x86_64.exe` … CLI（検証・自動化用）
 - `pc-cleaner-gui-<tag>-windows-x86_64.exe` … GUI（手動選択 UI。通常はこちらを使う）
 
-署名は行っていないため、初回起動時に Windows Defender SmartScreen の警告が出ることがあります。GUI の表示には、Windows 11 と更新済みの Windows 10 に標準で入っている WebView2 ランタイムを使います。
+署名は行っていないため（[#57](https://github.com/sugiyan97/pc-cleaner/issues/57)）、初回起動時に Windows Defender SmartScreen の警告が出ることがあります。GUI の表示には、Windows 11 と更新済みの Windows 10 に標準で入っている WebView2 ランタイムを使います。
 
 ### macOS
 
-macOS 11 以降に対応しています（Intel / Apple シリコン両対応）。
+v0.2.0 から、macOS 11 以降に対応しています（Intel / Apple シリコン両対応）。[Releases](https://github.com/sugiyan97/pc-cleaner/releases) から次のファイルをダウンロードしてください。
 
 - `pc-cleaner-gui-<tag>-macos-universal.dmg` … GUI。開いて「アプリケーション」へコピーする
 - `pc-cleaner-<tag>-macos-universal` … CLI。`chmod +x` で実行できるようにして使う
@@ -47,6 +66,8 @@ GUI（実行バイナリ名 `pc-cleaner-gui`）は、起動するとすぐに Sa
 
 1. 一覧を確認し、残したいものの選択を外す。項目を選ぶと、判定の理由と場所を確認できます。上部の「すべて」で Caution / Review の項目も調べられます。
 2. 「ゴミ箱に移動」を押し、件数・容量・内訳を確認して実行する。直後の「元に戻す」か「履歴」から、元の場所に戻せます。
+
+<img src="docs/images/gui-confirm.png" width="720" alt="実行前の確認画面。件数・容量と、種類別・サイズ別の内訳を表示している">
 
 ゴミ箱を通さない「完全に削除」では、件数の入力を求めます。日数の目安・ルールごとの既定・表示言語（日本語 / 英語）などは「設定」で変えられ、`config.json` に保存されます。
 

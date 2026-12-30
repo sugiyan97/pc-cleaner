@@ -16,9 +16,10 @@
 //! 確認ゲート（`--permanent` 明示＋確認）をそのまま利用する（Issue #17）。
 
 use crate::config::Config;
+use crate::database::is_database_log;
 use crate::entry::ScanEntry;
 use crate::platform::{KnownDir, Os, Platform};
-use crate::rule::Rule;
+use crate::rule::{MatchKind, Rule};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -240,7 +241,7 @@ pub enum ExclusionReason {
     /// ゴミ箱由来のエントリだが、完全削除（`--permanent` 明示）が指定されて
     /// いない（Issue #17）。
     RequiresPermanent,
-    /// OS が管理しているなど、触れてはならないパスと判定された
+    /// OS が管理している、データベースの一部であるなど、触れてはならないパスと判定された
     /// （[`Platform::is_protected`]）。
     Protected,
 }
@@ -322,7 +323,8 @@ impl DeletePlan {
 ///    に触れる資格を持たない（9.5 二次防御。`Rule::may_touch_admin_area` を
 ///    経由する。昇格済みでも `needs_admin == false` のルールには適用され
 ///    続ける。A1 / Issue #40）
-/// 7. `Platform::is_protected(path)` が `true`
+/// 7. `Platform::is_protected(path)` が `true`、またはデータベースの一部で
+///    ある `.log` を1ファイルだけ抜き取ろうとしている
 /// 8. ゴミ箱由来で、かつ完全削除でない（Issue #17）
 pub fn preview(
     platform: &dyn Platform,
@@ -394,7 +396,11 @@ fn plan_entry(
         return Err(ExclusionReason::NeedsAdmin);
     }
 
-    if platform.is_protected(&entry.path) {
+    // フォルダごと消す `MatchKind::All` では、データベース全体が対象になるため
+    // 問題ない。1ファイルだけを抜き取るルールでは壊してしまう。
+    let breaks_database =
+        !matches!(rule.match_kind, MatchKind::All) && is_database_log(&entry.path);
+    if breaks_database || platform.is_protected(&entry.path) {
         return Err(ExclusionReason::Protected);
     }
 
@@ -696,7 +702,7 @@ fn empty_container(path: &Path) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::platform::PlatformError;
-    use crate::rule::{MatchKind, Safety};
+    use crate::rule::Safety;
     use std::cell::RefCell;
     use std::collections::{HashMap, HashSet};
 
@@ -821,6 +827,31 @@ mod tests {
             dry_run_default,
             ..Config::default()
         }
+    }
+
+    #[test]
+    fn preview_protects_database_logs_picked_one_by_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform = FakePlatform::new(dir.path().join("trash"))
+            .with_dir(KnownDir::LocalAppData, dir.path().to_path_buf());
+        let entries = [
+            scan_entry("logs", dir.path().join("V01.log"), 10, true),
+            scan_entry("logs", dir.path().join("app.log"), 10, true),
+        ];
+        let mut rule = test_rule("logs", KnownDir::LocalAppData, false);
+        let mode = DeleteMode::resolve(&config_with(true, false), DeleteRequest::execute());
+
+        rule.match_kind = MatchKind::Extension(vec!["log".to_string()]);
+        let plan = preview(&platform, &entries, &[rule.clone()], mode.clone());
+        assert_eq!(plan.items().len(), 1);
+        assert_eq!(plan.excluded().len(), 1);
+        assert_eq!(plan.excluded()[0].path, dir.path().join("V01.log"));
+        assert_eq!(plan.excluded()[0].reason, ExclusionReason::Protected);
+
+        // フォルダ直下をまとめて消すルールは、これまでどおり。
+        rule.match_kind = MatchKind::All;
+        let plan = preview(&platform, &entries, &[rule], mode);
+        assert_eq!(plan.items().len(), 2);
     }
 
     // ---- DeleteMode::resolve の決定表 ----

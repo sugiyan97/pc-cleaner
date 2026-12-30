@@ -10,6 +10,7 @@
 //!   巻き込み F-SCAN-08（許可リスト方式）に違反するため。
 
 use crate::config::{Config, RulePref};
+use crate::database::is_database_log;
 use crate::entry::ScanEntry;
 use crate::i18n::Lang;
 use crate::inspect;
@@ -464,7 +465,8 @@ fn walk_all(
 }
 
 /// `Extension` / `OlderThan`：`base` 配下を再帰し、`is_match` に合致する
-/// ファイルごとに1エントリを生成する。
+/// ファイルごとに1エントリを生成する。フォルダの中から1ファイルだけを抜くと
+/// 壊れるデータベースのログは、候補に含めない。
 fn walk_matched_files(
     base: &Path,
     rule_id: &str,
@@ -478,7 +480,7 @@ fn walk_matched_files(
 
     walk_files(base, |path, metadata| {
         files_scanned += 1;
-        if is_match(path, metadata) {
+        if is_match(path, metadata) && !is_database_log(path) {
             let entry = build_entry(
                 rule_id,
                 path.to_path_buf(),
@@ -858,6 +860,33 @@ mod tests {
         assert_eq!(entries[0].path, dir.path().join("deep/x.log"));
         assert_eq!(entries[0].file_count, 1);
         assert!(entries[0].recommended, "180日超のログは推奨ON");
+    }
+
+    #[test]
+    fn scan_leaves_out_logs_that_belong_to_a_database() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "Chrome/leveldb/000003.log",
+            "Chrome/leveldb/CURRENT",
+            "WebCache/V01.log",
+            "App/20250101.log",
+        ] {
+            write_file_with_age(&dir.path().join(name), b"x", 300);
+        }
+        let platform = FakePlatform::new().with(KnownDir::LocalAppData, dir.path().to_path_buf());
+        let rule = test_rule(
+            "old_logs",
+            KnownDir::LocalAppData,
+            MatchKind::Extension(vec!["log".to_string()]),
+            Safety::Caution,
+            false,
+            Some(180),
+        );
+
+        let entries = scan(&platform, std::slice::from_ref(&rule), Lang::Ja);
+
+        let paths: Vec<_> = entries.iter().map(|e| e.path.clone()).collect();
+        assert_eq!(paths, [dir.path().join("App/20250101.log")]);
     }
 
     #[test]

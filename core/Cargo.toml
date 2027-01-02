@@ -43,7 +43,7 @@ trash = { version = "5.4.2", default-features = false, features = ["coinit_apart
 # - Win32_Security        : GetTokenInformation / TokenElevation / TOKEN_QUERY
 # - Win32_System_Threading: GetCurrentProcess / OpenProcessToken
 # - Win32_Foundation      : HANDLE / CloseHandle / ERROR_CANCELLED
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_Registry",
